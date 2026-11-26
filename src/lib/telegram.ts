@@ -86,6 +86,13 @@ export interface TradeAlertInput {
   earnings: number;
   txHash: string | null | undefined;
   /**
+   * True when this alert describes a simulated/paper fill that never reached
+   * a chain. Defaults to `!txHash`: a row without a transaction can never be
+   * rendered as an executed trade. The terminal additionally gates the public
+   * channel on `txHash`, so the watermark is the second line of defence.
+   */
+  sim?: boolean;
+  /**
    * REAL measured signing latency in ms (performance.now() around the actual
    * account.signTransaction call in the production executor). Optional: the
    * injected-wallet path cannot measure the extension's signing, and omitting
@@ -120,11 +127,17 @@ export function fmtSignLatency(signingLatencyMs: number | undefined): string {
  * caller provides one.
  */
 export function buildTradeAlert(input: TradeAlertInput): TradeAlert {
+  const sim = input.sim ?? !input.txHash;
   const txPart = input.txHash ? ` · tx ${input.txHash.slice(0, 10)}…` : "";
+  // Only render a lender when a borrow really happened. A spot Jupiter swap
+  // (and a paper snipe) borrows nothing, and "lender —" read like one.
+  const lenderPart = input.lender ? ` · lender ${input.lender}` : "";
+  const simPart = sim ? " · simulated (no on-chain tx)" : "";
   const latencyPart = fmtSignLatency(input.signingLatencyMs);
+  const latencySuffix = latencyPart ? ` · ${latencyPart}` : "";
   return {
-    title: `Trade executed · ${input.role} · +${input.amountBnb.toFixed(4)} ${input.symbol}${latencyPart ? ` · ${latencyPart}` : ""}`,
-    body: `${input.label} · lender ${input.lender ?? "—"} · +${input.profitPct.toFixed(2)}% · ${input.network} · earnings +${input.earnings.toFixed(4)} ${input.symbol}${txPart}${latencyPart ? ` · ${latencyPart}` : ""}`,
+    title: `${sim ? "SIM trade — paper fill" : "Trade executed"} · ${input.role} · +${input.amountBnb.toFixed(4)} ${input.symbol}${latencySuffix}`,
+    body: `${input.label}${lenderPart} · +${input.profitPct.toFixed(2)}% · ${input.network} · earnings +${input.earnings.toFixed(4)} ${input.symbol}${txPart}${simPart}${latencySuffix}`,
   };
 }
 
@@ -237,6 +250,17 @@ export interface FleetMetrics {
   openOpportunities: number;
   scansToday: number;
   liveCount: number;
+  /** Terminals armed in paper mode — `liveCount` is the live half. */
+  paperCount?: number;
+  /**
+   * Today's live/paper split. Optional so a snapshot materialized by an older
+   * build still renders; when absent the board prints no split rather than a
+   * guessed one (collectMetrics recomputes instead of serving that gap).
+   */
+  liveExecutionsToday?: number;
+  paperExecutionsToday?: number;
+  livePnlToday?: number;
+  paperPnlToday?: number;
   networks: { mainnet: number; testnet: number };
   chains: string[];
 }
@@ -390,6 +414,26 @@ export function buildSignalMessage(
       ? "no chains scanned yet"
       : `${metrics.chains.length} chain${metrics.chains.length > 1 ? "s" : ""} scanned (${metrics.chains.join(", ")})`;
 
+  // Mode + live/paper split, printed only from real counters: paper fills are
+  // recorded as successes, so without this line a simulated fleet reads as
+  // live performance (wins == executions, PnL = paper credit).
+  const liveExec = metrics.liveExecutionsToday;
+  const paperExec = metrics.paperExecutionsToday;
+  const livePnl = metrics.livePnlToday;
+  const paperPnl = metrics.paperPnlToday;
+  const execSplit =
+    liveExec === undefined || paperExec === undefined
+      ? ""
+      : ` (live ${liveExec} · paper ${paperExec})`;
+  const pnlSplit =
+    livePnl === undefined || paperPnl === undefined
+      ? ""
+      : ` (live +${livePnl.toFixed(4)} · paper +${paperPnl.toFixed(4)})`;
+  const terminalSplit =
+    metrics.paperCount === undefined
+      ? ""
+      : ` (live ${metrics.liveCount} · paper ${metrics.paperCount})`;
+
   const body = [
     primaryLine,
     `Regime: ${session.regime}`,
@@ -400,9 +444,9 @@ export function buildSignalMessage(
     `  • Core gas: ${score.gasGwei == null ? "—" : `${score.gasGwei.toFixed(1)} gwei`}`,
     ``,
     `🕸 Core network: BSC mainnet · ${chainLabel}`,
-    `  • Terminals: ${metrics.activeTerminals} active · ${metrics.runningBots} bots running`,
-    `  • Executions today: ${metrics.executionsToday} · wins ${metrics.successesToday} (${metrics.winRate}%)`,
-    `  • Fleet PnL today: +${metrics.pnlToday.toFixed(4)} BNB · opportunities: ${metrics.openOpportunities}`,
+    `  • Terminals: ${metrics.activeTerminals} active${terminalSplit} · ${metrics.runningBots} bots running`,
+    `  • Executions today: ${metrics.executionsToday}${execSplit} · wins ${metrics.successesToday} (${metrics.winRate}%)`,
+    `  • Fleet PnL today: +${metrics.pnlToday.toFixed(4)} BNB${pnlSplit} · opportunities: ${metrics.openOpportunities}`,
     `  • Network split: ${metrics.networks.mainnet} mainnet / ${metrics.networks.testnet} testnet`,
     ``,
     `⏭ Next change: ${session.nextChangeFlag} ${session.nextChangeLabel} ${session.nextChangeKind === "open" ? "opens" : "closes"} in ${fmtDuration(session.nextChangeAt - session.now)}`,

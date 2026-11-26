@@ -245,13 +245,28 @@ async function computeFleetMetrics(ctx: QueryCtx): Promise<FleetMetrics> {
     let successesToday = 0;
     let pnlToday = 0;
     let onChainToday = 0;
+    // Live = a row that carries a real on-chain transaction hash. Everything
+    // else is a paper fill, and the board must say so next to the counters —
+    // paper fills are recorded `success`, so an unlabelled fleet reads 100 %.
+    let liveExecutionsToday = 0;
+    let paperExecutionsToday = 0;
+    let livePnlToday = 0;
+    let paperPnlToday = 0;
     for (const e of executions) {
       if (e.ts < dayStart) continue;
       executionsToday += 1;
+      const live = Boolean(e.txHash);
+      if (live) liveExecutionsToday += 1;
+      else paperExecutionsToday += 1;
       if (e.status === "success") {
         successesToday += 1;
         pnlToday += e.amountBnb;
-        if (e.txHash) onChainToday += 1;
+        if (live) {
+          livePnlToday += e.amountBnb;
+          onChainToday += 1;
+        } else {
+          paperPnlToday += e.amountBnb;
+        }
       }
     }
 
@@ -261,6 +276,7 @@ async function computeFleetMetrics(ctx: QueryCtx): Promise<FleetMetrics> {
     let lifetimePnl = 0;
     let payoutsTotal = 0;
     let liveCount = 0;
+    let paperCount = 0;
     const networks = { mainnet: 0, testnet: 0 };
     const chains = new Set<string>();
     for (const s of states) {
@@ -270,6 +286,7 @@ async function computeFleetMetrics(ctx: QueryCtx): Promise<FleetMetrics> {
       lifetimePnl += s.lifetimePnl;
       payoutsTotal += s.payoutsTotal;
       if (s.mode === "live") liveCount += 1;
+      else paperCount += 1;
       networks[s.network === "testnet" ? "testnet" : "mainnet"] += 1;
       chains.add(s.chainKey);
     }
@@ -290,6 +307,11 @@ async function computeFleetMetrics(ctx: QueryCtx): Promise<FleetMetrics> {
       openOpportunities,
       scansToday,
       liveCount,
+      paperCount,
+      liveExecutionsToday,
+      paperExecutionsToday,
+      livePnlToday: Math.round(livePnlToday * 1e6) / 1e6,
+      paperPnlToday: Math.round(paperPnlToday * 1e6) / 1e6,
       networks,
       chains: [...chains],
     };
@@ -309,7 +331,14 @@ export const collectMetrics = internalQuery({
       Date.now() - row.fleetMetricsAt < FLEET_METRICS_TTL_MS
     ) {
       try {
-        return JSON.parse(row.fleetMetrics) as FleetMetrics;
+        const cached = JSON.parse(row.fleetMetrics) as FleetMetrics;
+        // A snapshot written before the live/paper split existed would print a
+        // board with no mode — recompute from the real rows instead of serving
+        // the gap (the refresh cron rewrites it within 20 minutes).
+        if (cached.liveExecutionsToday === undefined) {
+          return await computeFleetMetrics(ctx);
+        }
+        return cached;
       } catch {
         // corrupted snapshot — recompute below
       }

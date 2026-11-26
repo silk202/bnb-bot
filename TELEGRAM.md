@@ -166,6 +166,25 @@ toggles (`purge_*` for chats, `channel_*` for the channel). The sweep is a
 10-minute cron; a transient delete refusal keeps the row for a retry, and
 row-level abandonment is surfaced on the board instead of being hidden.
 
+## Channel post integrity
+
+The channel is a record, so every post states what really happened:
+
+- **Trades are on-chain only.** A trade alert is scheduled only when the
+  execution row carries a transaction hash. A paper/simulated fill stays in the
+  ledger and in the operator's private chats (watermarked
+  `SIM trade — paper fill · simulated (no on-chain tx)`); it never reaches the
+  channel as an executed trade.
+- **No invented lender.** The `lender …` segment renders only when a borrow
+  actually happened. Spot Jupiter swaps and paper snipes borrow nothing, so the
+  segment is absent — never a placeholder and never an aggregator named as a
+  lender.
+- **Mode is visible.** The session board prints the live/paper split beside the
+  terminal, execution and PnL lines (`live 1 · paper 2`, `live 4 · paper 10`,
+  `live +0.0400 · paper +0.0021`), computed from the real execution rows (live =
+  a row with an on-chain hash). Paper fills are recorded as successes, so
+  without the split a simulated fleet reads as 100 % wins on live capital.
+
 ## Verification
 
 - `bun test src/lib/__tests__/telegram-menu.test.ts` — every emitted callback

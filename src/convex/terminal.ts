@@ -1551,22 +1551,28 @@ async function applyExecution(
       // "SOL") — otherwise it is derived from the terminal's chain.
       const symbol = args.nativeSymbol ?? NATIVE_SYMBOL[state.chainKey] ?? "BNB";
       const earnings = payout > 0 ? payout : args.amountBnb;
-      const { title, body } = buildTradeAlert({
-        role,
-        amountBnb: args.amountBnb,
-        symbol,
-        label: args.label,
-        lender: args.lender,
-        profitPct: args.profitPct,
-        network: args.network ?? state.network,
-        earnings,
-        txHash: args.txHash,
-      });
-      await ctx.scheduler.runAfter(
-        0,
-        internal.notifications.telegramTradeAlert,
-        { title, body },
-      );
+      // PUBLIC CHANNEL GATE: a row without a transaction hash is a paper /
+      // simulated fill. It stays in the ledger and is mirrored to the
+      // operator's private chats (marked SIM there), but it must never reach
+      // the channel dressed as an executed trade.
+      if (args.txHash) {
+        const { title, body } = buildTradeAlert({
+          role,
+          amountBnb: args.amountBnb,
+          symbol,
+          label: args.label,
+          lender: args.lender,
+          profitPct: args.profitPct,
+          network: args.network ?? state.network,
+          earnings,
+          txHash: args.txHash,
+        });
+        await ctx.scheduler.runAfter(
+          0,
+          internal.notifications.telegramTradeAlert,
+          { title, body },
+        );
+      }
       // Telegram Operator Bot — mirror the same successful trade to every
       // paired operator chat (fanout no-ops when disabled or none linked).
       await ctx.scheduler.runAfter(
@@ -2336,8 +2342,6 @@ async function runSolSnipeBody(
           profitPct: gate.fillPct,
           amountBnb: credit,
           status: "success",
-          lender: "Jupiter routing",
-          dexes: "RAY",
           chain: "solana",
           nativeSymbol: "SOL",
           method: "snipe",
@@ -2505,22 +2509,25 @@ const _legacyBody = async (ctx: MutationCtx, args: {
         // "SOL") — otherwise it is derived from the terminal's chain.
         const symbol = args.nativeSymbol ?? NATIVE_SYMBOL[state.chainKey] ?? "BNB";
         const earnings = payout > 0 ? payout : args.amountBnb;
-        const { title, body } = buildTradeAlert({
-          role,
-          amountBnb: args.amountBnb,
-          symbol,
-          label: args.label,
-          lender: args.lender,
-          profitPct: args.profitPct,
-          network: args.network ?? state.network,
-          earnings,
-          txHash: args.txHash,
-        });
-        await ctx.scheduler.runAfter(
-          0,
-          internal.notifications.telegramTradeAlert,
-          { title, body },
-        );
+        // Same channel gate as applyExecution: no tx hash, no channel post.
+        if (args.txHash) {
+          const { title, body } = buildTradeAlert({
+            role,
+            amountBnb: args.amountBnb,
+            symbol,
+            label: args.label,
+            lender: args.lender,
+            profitPct: args.profitPct,
+            network: args.network ?? state.network,
+            earnings,
+            txHash: args.txHash,
+          });
+          await ctx.scheduler.runAfter(
+            0,
+            internal.notifications.telegramTradeAlert,
+            { title, body },
+          );
+        }
         // Telegram Operator Bot — mirror the same successful trade to every
         // paired operator chat (fanout no-ops when disabled or none linked).
         await ctx.scheduler.runAfter(

@@ -106,8 +106,12 @@ async function trackChannelMessage(
 
 /**
  * Flash-loan trade + earnings alert — the ONLY event that goes to the
- * Telegram channel. Scheduled by the terminal after a real execution
+ * Telegram channel. Scheduled by the terminal after a REAL execution
  * (operator and subscriber accounts alike); never used for anything else.
+ *
+ * `applyExecution` schedules this only when the row carries a transaction
+ * hash: a paper/simulated fill goes to the ledger and the operator's private
+ * chats (watermarked SIM), never to the public channel as "Trade executed".
  */
 export const telegramTradeAlert = internalAction({
   args: { title: v.string(), body: v.string() },

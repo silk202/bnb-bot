@@ -55,6 +55,11 @@ const METRICS: FleetMetrics = {
   openOpportunities: 6,
   scansToday: 88,
   liveCount: 1,
+  paperCount: 2,
+  liveExecutionsToday: 4,
+  paperExecutionsToday: 10,
+  livePnlToday: 0.04,
+  paperPnlToday: 0.0021,
   networks: { mainnet: 2, testnet: 1 },
   chains: ["bsc", "ethereum", "arbitrum", "polygon"],
 };
@@ -125,12 +130,28 @@ describe("buildTradeAlert — flash-loan trade + earnings message", () => {
     expect(alert.body).toContain("earnings +0.0000 BNB");
   });
 
-  test("renders a missing lender and missing tx hash honestly", () => {
+  test("a paper fill (no tx) is watermarked, never titled as an executed trade", () => {
     const alert = buildTradeAlert({ ...base, lender: null, txHash: null });
+    expect(alert.title).toBe("SIM trade — paper fill · operator · +0.1250 BNB");
     expect(alert.body).toBe(
-      "USDT→BUSD→BNB route · lender — · +1.23% · mainnet · earnings +0.1250 BNB",
+      "USDT→BUSD→BNB route · +1.23% · mainnet · earnings +0.1250 BNB · simulated (no on-chain tx)",
     );
+    // No lender segment at all: nothing was borrowed, so nothing is claimed.
+    expect(alert.body).not.toContain("lender");
     expect(alert.body).not.toContain("tx ");
+  });
+
+  test("no lender is rendered when a spot swap borrowed nothing", () => {
+    const alert = buildTradeAlert({
+      ...base,
+      label: "SNIPE SOLANGELES (8wxkvA…pump)",
+      lender: undefined,
+      txHash: "5j7s8k9qabcdefghijkl",
+    });
+    expect(alert.title).toBe("Trade executed · operator · +0.1250 BNB");
+    expect(alert.body).toBe(
+      "SNIPE SOLANGELES (8wxkvA…pump) · +1.23% · mainnet · earnings +0.1250 BNB · tx 5j7s8k9qab…",
+    );
   });
 
   test("sub-millisecond signing latency renders in microseconds — real measurement only", () => {
@@ -150,7 +171,11 @@ describe("buildTradeAlert — flash-loan trade + earnings message", () => {
   });
 
   test("subscriber trades use the subscriber role label", () => {
-    const alert = buildTradeAlert({ ...base, role: "subscriber" });
+    const alert = buildTradeAlert({
+      ...base,
+      role: "subscriber",
+      txHash: "0xabcdef1234567890abcdef",
+    });
     expect(alert.title).toBe("Trade executed · subscriber · +0.1250 BNB");
   });
 });
@@ -252,14 +277,31 @@ describe("buildSignalMessage — the session dashboard delivered to the channel"
         "  • Core gas: 3.2 gwei",
         "",
         "🕸 Core network: BSC mainnet · 4 chains scanned (bsc, ethereum, arbitrum, polygon)",
-        "  • Terminals: 3 active · 2 bots running",
-        "  • Executions today: 14 · wins 11 (79%)",
-        "  • Fleet PnL today: +0.0421 BNB · opportunities: 6",
+        "  • Terminals: 3 active (live 1 · paper 2) · 2 bots running",
+        "  • Executions today: 14 (live 4 · paper 10) · wins 11 (79%)",
+        "  • Fleet PnL today: +0.0421 BNB (live +0.0400 · paper +0.0021) · opportunities: 6",
         "  • Network split: 2 mainnet / 1 testnet",
         "",
         "⏭ Next change: 🇬🇧 London closes in 4h",
       ].join("\n"),
     );
+  });
+
+  test("a snapshot without the live/paper split renders no made-up split", () => {
+    const session = sessionStateAt(NOON_UTC);
+    const legacy: FleetMetrics = {
+      ...METRICS,
+      paperCount: undefined,
+      liveExecutionsToday: undefined,
+      paperExecutionsToday: undefined,
+      livePnlToday: undefined,
+      paperPnlToday: undefined,
+    };
+    const msg = buildSignalMessage(session, SCORE, legacy, "session_update");
+    expect(msg.body).toContain("• Terminals: 3 active · 2 bots running");
+    expect(msg.body).toContain("• Executions today: 14 · wins 11 (79%)");
+    expect(msg.body).toContain("• Fleet PnL today: +0.0421 BNB · opportunities: 6");
+    expect(msg.body).not.toContain("paper");
   });
 
   test("unknown gas renders a dash, no chains renders an honest placeholder", () => {

@@ -2176,7 +2176,8 @@ export function tradeAlertMessage(input: {
       "",
       `+${fmtNum(input.amount, 4)} ${input.symbol} · +${input.profitPct.toFixed(2)}%`,
       `Route: ${input.label}`,
-      `Lender: ${input.lender ?? "—"} · ${input.network}`,
+      // No lender line when nothing was borrowed (spot Jupiter swap / paper).
+      ...(input.lender ? [`Lender: ${input.lender} · ${input.network}`] : [`Network: ${input.network}`]),
       `Earnings: +${fmtNum(input.earnings, 4)} ${input.symbol} (${input.role})${tx}`,
       "———————————————",
       "🧪 _No on-chain footprint · no ledger touched · TASignal untouched_",
@@ -2187,7 +2188,7 @@ export function tradeAlertMessage(input: {
     "",
     `+${fmtNum(input.amount, 4)} ${input.symbol} · +${input.profitPct.toFixed(2)}%`,
     `Route: ${input.label}`,
-    `Lender: ${input.lender ?? "—"} · ${input.network}`,
+    ...(input.lender ? [`Lender: ${input.lender} · ${input.network}`] : [`Network: ${input.network}`]),
     `Earnings: +${fmtNum(input.earnings, 4)} ${input.symbol} (${input.role})${tx}`,
   ].join("\n");
 }

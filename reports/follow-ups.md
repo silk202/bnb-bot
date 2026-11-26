@@ -4787,3 +4787,74 @@ executed swaps. Fix before trusting the channel: (a) gate
 fabricated `lender` on sniper rows (or say "Jupiter swap, no borrow"), (c) print
 mode / paper-live split next to executions and PnL, (d) stop the second
 publisher.
+
+## Round 52 — the four channel flaws are fixed in code
+
+Round 51's verdict listed four things to fix before the channel could be
+trusted. The first three are fixed in code here; the fourth (silencing the
+second publisher) is identified but deliberately not touched, and cannot be
+fixed from this repository.
+
+### 1. Paper fills no longer post as executed trades
+
+- `applyExecution` (`src/convex/terminal.ts`) now schedules
+  `notifications.telegramTradeAlert` only when the row carries `args.txHash`.
+  Paper and simulated fills keep their ledger row, their bell entry and their
+  private operator-chat mirror — they are simply not channel material.
+- `buildTradeAlert` (`src/lib/telegram.ts`) is the second line of defence:
+  `sim` defaults to `!txHash`, and a sim alert is titled
+  `SIM trade — paper fill` with a closing `· simulated (no on-chain tx)`.
+  A row without a transaction can therefore never be formatted as
+  `Trade executed`, whatever the call site does.
+- `notifications.telegramTradeAlert`'s docblock now states the gate, so the
+  "only real executions" claim matches the code.
+
+### 2. The invented lender is gone
+
+- Removed the five hard-coded `lender: "Jupiter routing"` fields in
+  `src/pages/terminal/SolSniper.tsx` (real Jupiter spot swaps — buy, failed buy,
+  immediate exit, managed exit, no-wallet refusal) and the same field plus
+  `dexes: "RAY"` on the paper snipe in `runSolSnipeBody` (`src/convex/terminal.ts`).
+  None of those routes borrow; naming an aggregator as the lender was fabricated.
+- `buildTradeAlert` renders `· lender X` only when a lender exists (the old
+  `lender —` placeholder is gone), and the operator-bot mirror
+  (`tradeAlertMessage`, `src/lib/telegramBot.ts`) prints `Lender:` only when a
+  borrow happened, otherwise `Network:`.
+
+### 3. Mode and the live/paper split are on the board
+
+- `computeFleetMetrics` (`src/convex/signals.ts`) now counts today's executions,
+  wins and PnL per mode, where **live = a row with a real `txHash`**, and counts
+  paper terminals (`paperCount`) beside `liveCount`.
+- `buildSignalMessage` prints them on the existing lines:
+  `Terminals: N active (live L · paper P)`,
+  `Executions today: N (live L · paper P) · wins W (r%)`,
+  `Fleet PnL today: +X BNB (live +a · paper +b)`.
+  A snapshot materialized before the split existed is recomputed rather than
+  rendered with a guessed or missing mode, and `FleetMetrics` keeps the new
+  fields optional so an older cached shape still type-checks.
+
+### 4. Second publisher — identified, not touched
+
+The second publisher is `shiny-bulldog-311` (the protected deployment that also
+reclaims the webhook within ten minutes of a repoint). Per instruction it was
+neither modified nor included in any change here. No code in this repo can
+silence another deployment's database: that deployment posts with the same bot
+token from its own fleet, and a Bot API cannot read or delete a channel message
+it did not send unless it already holds the message id. The non-invasive ways
+to make one fleet own the channel remain operator actions on that deployment
+(pause it, rotate the token, or point it at a different channel).
+
+### Checks
+
+- `bun run typecheck`
+- `bun test src/lib/__tests__/telegram.test.ts src/lib/__tests__/telegram-menu.test.ts`
+- `bun run check:telegram-docs`
+
+### Push
+
+Both commits — `f3456c0` (Round 51 audit) and the Round 52 fix — remain local.
+`GIT_API` in this sandbox authenticates as `silk202` but is read-only for the
+repository: `git push` returns `403 Permission to silk202/bnb-bot.git denied to
+silk202`, and even the branch-protection read is 403. Landing them needs a token
+with Contents: write (fine-grained) or the `repo` scope (classic).
