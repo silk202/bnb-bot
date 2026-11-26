@@ -4702,3 +4702,88 @@ after which production's fixed self-heal owns the webhook.
 Production code is current: `deploy-convex` succeeded on 66cce86 (CI
 45644253992), so `/routes` and the secret-bearing registration are deployed
 there. Its functions stay disabled by the free-plan limit until that is resolved.
+
+## Round 51 — channel audit: the TASignal posts are real code, simulated trades
+
+Requested check: do the TASignal screenshots (25 Nov, 11:15 / 11:22–11:26) match
+the FlashBolt implementation, and is the SOL "executed by Jupiter swap" post
+genuine and reliable?
+
+### What is genuine
+
+- The board layout is byte-for-byte `buildSignalMessage` (`src/lib/telegram.ts`):
+  session line, `Regime:`, `📊 AI Market Score: … /100 — rating`, the two
+  dispersion/edge lines, `🕸 Core network: BSC mainnet · N chain(s) scanned`,
+  terminals/bots, executions/wins, Fleet PnL, network split, next change. Rating
+  bands (`Hot` ≥75, `Active` ≥50, `Cool` ≥25, else `Quiet`) match the code.
+- The trade posts are `buildTradeAlert` (`src/lib/telegram.ts:122`):
+  `Trade executed · <role> · +<amt> <SYM>` then
+  `<label> · lender <lender> · +<pct>% · <network> · earnings +<amt> <SYM>`.
+  Nothing in the screenshots is a mockup; this repo produced them.
+
+### What is not genuine — every SOL post in image 3 is a paper fill
+
+Production data (`flexible-frog-776`, `convex data`, read-only):
+
+- 500/500 sampled `executions` rows: `chain: "solana"`, `status: "success"`,
+  **0 rows carry a `txHash`**, 254 `method: "snipe"` + 246 `cross-venue`.
+- The exact rows behind image 3 exist, e.g.
+  `SNIPE SOLANGELES (8wxkvA…pump)` → `amountBnb 0.0075`, `profitPct 1.5`,
+  `lender "Jupiter routing"`, `dexes "RAY"`, no `txHash`; and
+  `WSOL -> METEORA -> SOLANGELES -> PUMPSWAP -> WSOL` → `profitPct 3.82`,
+  `lender "MarginFi"`, no `txHash`.
+- Code path: `runSolSnipeBody` (`src/convex/terminal.ts:2306`) is gated by
+  `if (state.mode === "paper")`, uses `buyClip = 0.5`,
+  `fillPct = 1.5` (hard-coded, `src/lib/sniper-feed.ts:192`) and
+  `credit = buyClip * fillPct / 100 = 0.0075 SOL`. That is the only branch in
+  the repo that emits `SNIPE <sym> (addr…addr)` with `+1.50%` and `+0.0075 SOL`.
+- The `WSOL -> …` rows are the SolScanner paper branch
+  (`src/pages/terminal/SolScanner.tsx`): live execution is guarded by
+  `if (ok && mode === "live" && r.tokenAddress)`; the fall-through records
+  `amountBnb = loanSizeSol * profitPct / 100` with no tx — a model, not a
+  broadcast. 5.0 SOL × 1.15% = 0.0575 SOL exactly as in image 3.
+- `lender "Jupiter routing"` is a hard-coded string, not a lender. Jupiter is an
+  aggregator/router; the sniper path borrows nothing (no borrow/repay leg), and
+  the same row carries `dexes: "RAY"`. `Kamino/MarginFi/Solend` rows name real
+  Solana lenders but the loan itself is simulated.
+
+### Why the channel shows no simulation marker
+
+`applyExecution` (`src/convex/terminal.ts:1554`) schedules
+`notifications.telegramTradeAlert` for every `status: "success"` and passes no
+`sim` flag; `buildTradeAlert` has no sim branch. The operator-bot fanout does
+mark paper (`tradeAlertMessage`, `src/lib/telegramBot.ts:2171` — `🧪 SIM TRADE`),
+the public channel does not. A real row always renders `· tx 0x…`; every post in
+image 3 has no tx segment — that is the tell. The handler's own docblock says
+"the ONLY event that goes to the Telegram channel … after a real execution".
+
+### Why the two 11:15 boards disagree
+
+Image 1: 1129 execs / 1129 wins / +78.1320 BNB / 5 terminals / score 50.
+Image 2: 0 execs / 0 wins / 3 terminals / score 0, same minute. One deployment
+cannot emit both. Neither readable deployment matches: production now holds 12
+terminal states on `bsc`+`polygon` (its signals stopped delivering on 20 Nov),
+dev `pastel-pelican-634` holds 10 states / 8 bots on `bsc` (delivered). The
+remaining publisher is `shiny-bulldog-311`, which has no key here — the same
+deployment that reclaims the webhook every 10 minutes. So the channel is fed by
+more than one database and its boards are not one fleet's truth.
+
+Also by construction: every paper fill is recorded `success`, so
+`computeFleetMetrics` yields "wins == executions (100%)" while PnL is paper
+credit, and the board prints neither the mode nor a live/paper split (it has
+`liveCount`, unused in the message). "Executions today 1129 · wins 1129 (100%) ·
+Fleet PnL +78.1320 BNB" therefore reads as live performance but is simulated.
+
+`accountRole` returns `"guest"` for any user without an email, and all 12 prod
+`users` rows have no email — so every channel post is attributed to `guest`,
+which is also why the operator is never identified.
+
+### Verdict
+
+Not genuine, not reliable to apply as-is. The numbers are computed from live
+market/ledger data, but the "executions" are simulated fills presented as
+executed swaps. Fix before trusting the channel: (a) gate
+`telegramTradeAlert` on `args.txHash` or render the SIM watermark, (b) drop the
+fabricated `lender` on sniper rows (or say "Jupiter swap, no borrow"), (c) print
+mode / paper-live split next to executions and PnL, (d) stop the second
+publisher.
