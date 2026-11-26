@@ -291,9 +291,30 @@ export interface FleetMetrics {
   /**
    * Today's realized PnL per ledger chain, in that chain's own native unit
    * (bsc → BNB, solana → SOL). The buckets are never summed: a SOL amount
-   * added to a BNB amount is not a PnL figure in any currency.
+   * added to a BNB amount is not a PnL figure in any currency. These are GROSS
+   * amounts — the receipt gas is in `gasByChainToday` and already deducted in
+   * `netPnlByChainToday`.
    */
   pnlByChainToday?: Record<string, { live: number; paper: number }>;
+  /**
+   * REAL gas paid today per chain, read from the on-chain receipts of live
+   * rows (`gasUsedBnb`). A reverted live tx still paid it; paper rows pay
+   * none and are never counted here.
+   */
+  gasByChainToday?: Record<string, number>;
+  /**
+   * Today's LIVE PnL per chain AFTER the real gas: live gross minus
+   * `gasByChainToday`. This is the headline figure — a gross number that
+   * ignores the gas the fleet paid is not what it kept, and paper credits are
+   * model outcomes, not money, so they never enter it.
+   */
+  netPnlByChainToday?: Record<string, number>;
+  /**
+   * All-time live PnL per chain, net of the real gas burned, in each chain's
+   * own native unit. `terminalStates.lifetimePnl` is not the source: it credits
+   * paper fills too and carries no gas total.
+   */
+  lifetimePnlByChain?: Record<string, number>;
   networks: { mainnet: number; testnet: number };
   chains: string[];
 }
@@ -436,6 +457,8 @@ export interface DayMetricsRow {
   txHash?: string | null;
   chain?: string | null;
   amountBnb: number;
+  /** REAL gas paid, as read from the receipt of a live row. */
+  gasUsedBnb?: number | null;
 }
 
 export interface DayMetricsSplit {
@@ -446,9 +469,16 @@ export interface DayMetricsSplit {
   paperExecutionsToday: number;
   liveWinsToday: number;
   paperWinsToday: number;
+  /** Gross realized PnL of live wins (native units, all chains mixed). */
   livePnlToday: number;
+  /** Gross realized PnL of paper wins — model outcomes, never earnings. */
   paperPnlToday: number;
+  /** Real gas paid on live rows today (native units, all chains mixed). */
+  liveGasToday: number;
   pnlByChainToday: Record<string, { live: number; paper: number }>;
+  gasByChainToday: Record<string, number>;
+  /** LIVE gross minus real gas per chain — paper credits never enter it. */
+  netPnlByChainToday: Record<string, number>;
 }
 
 function roundPnl(n: number): number {
@@ -466,6 +496,9 @@ function roundPnl(n: number): number {
  *    are never presented as executed wins.
  *  - PnL is bucketed per chain because a `solana` amount is SOL and a `bsc`
  *    amount is BNB — the two are never added into one total.
+ *  - Gas is real money: every LIVE row's receipt gas is deducted, including a
+ *    reverted row (it paid gas and earned nothing). Paper rows never pay gas,
+ *    and a guard refusal never signed, so neither contributes.
  */
 export function foldDayMetrics(
   rows: DayMetricsRow[],
@@ -481,7 +514,10 @@ export function foldDayMetrics(
     paperWinsToday: 0,
     livePnlToday: 0,
     paperPnlToday: 0,
+    liveGasToday: 0,
     pnlByChainToday: {},
+    gasByChainToday: {},
+    netPnlByChainToday: {},
   };
   for (const row of rows) {
     if (row.ts !== undefined && row.ts < dayStart) continue;
@@ -493,14 +529,29 @@ export function foldDayMetrics(
     out.executionsToday += 1;
     if (live) out.liveExecutionsToday += 1;
     else out.paperExecutionsToday += 1;
+    const chain = row.chain ?? "unknown";
+    // Gas is paid by any row that reached a chain — success or revert. It is
+    // only real (receipt) gas on a live row; a paper row's simulated gas is
+    // not money and is never counted.
+    const gas = live ? Math.max(0, row.gasUsedBnb ?? 0) : 0;
+    if (gas > 0) {
+      out.liveGasToday += gas;
+      out.gasByChainToday[chain] = (out.gasByChainToday[chain] ?? 0) + gas;
+      out.netPnlByChainToday[chain] = (out.netPnlByChainToday[chain] ?? 0) - gas;
+      // A day of reverted txs has gas and no gross PnL — the chain still needs
+      // a bucket, or the board would hide the gas behind an empty gross list.
+      out.pnlByChainToday[chain] ??= { live: 0, paper: 0 };
+    }
     if (row.status !== "success") continue;
     out.successesToday += 1;
-    const chain = row.chain ?? "unknown";
     const bucket = (out.pnlByChainToday[chain] ??= { live: 0, paper: 0 });
     if (live) {
       out.liveWinsToday += 1;
       out.livePnlToday += row.amountBnb;
       bucket.live += row.amountBnb;
+      // Net is live money only: a paper win is a model outcome, not earnings.
+      out.netPnlByChainToday[chain] =
+        (out.netPnlByChainToday[chain] ?? 0) + row.amountBnb;
     } else {
       out.paperWinsToday += 1;
       out.paperPnlToday += row.amountBnb;
@@ -509,16 +560,28 @@ export function foldDayMetrics(
   }
   out.livePnlToday = roundPnl(out.livePnlToday);
   out.paperPnlToday = roundPnl(out.paperPnlToday);
+  out.liveGasToday = roundPnl(out.liveGasToday);
   for (const bucket of Object.values(out.pnlByChainToday)) {
     bucket.live = roundPnl(bucket.live);
     bucket.paper = roundPnl(bucket.paper);
+  }
+  for (const chain of Object.keys(out.gasByChainToday)) {
+    out.gasByChainToday[chain] = roundPnl(out.gasByChainToday[chain]);
+  }
+  for (const chain of Object.keys(out.netPnlByChainToday)) {
+    out.netPnlByChainToday[chain] = roundPnl(out.netPnlByChainToday[chain]);
   }
   return out;
 }
 
 /** Four decimals, the board's existing PnL precision. */
 function fmtPnl(n: number): string {
-  return n.toFixed(4);
+  return Math.abs(n).toFixed(4);
+}
+
+/** Net PnL can be negative (gas on a losing day), so it carries its sign. */
+function fmtSignedPnl(n: number): string {
+  return `${n < 0 ? "−" : "+"}${fmtPnl(n)}`;
 }
 
 function fmtUsd(n: number): string {
@@ -579,11 +642,40 @@ export function buildSignalMessage(
       : `  • Guard-blocked today: ${metrics.blockedToday} (never signed — excluded from executions and wins)`;
 
   // PnL is chain-scoped: each chain total is rendered in its own native unit
-  // and never added to another chain's. A snapshot from before chain scoping
-  // carries no per-chain buckets, so it prints no currency at all rather than
-  // the old mixed sum labelled "BNB".
+  // and never added to another chain's. The headline is NET of the gas the
+  // receipts recorded — a gross figure that ignores gas is not what the fleet
+  // kept. A snapshot from before chain scoping carries no per-chain buckets, so
+  // it prints no currency at all rather than the old mixed sum labelled "BNB".
   const byChain = metrics.pnlByChainToday ?? {};
-  const chainKeys = Object.keys(byChain).sort();
+  const gasByChain = metrics.gasByChainToday ?? {};
+  const netByChain = metrics.netPnlByChainToday ?? {};
+  // Every chain any bucket mentions is rendered, so a gas-only chain (all its
+  // live rows reverted) cannot vanish from the board.
+  const chainKeys = [
+    ...new Set([
+      ...Object.keys(byChain),
+      ...Object.keys(gasByChain),
+      ...Object.keys(netByChain),
+    ]),
+  ].sort();
+  const grossOf = (chain: string) => {
+    const v = byChain[chain];
+    return v ? v.live + v.paper : 0;
+  };
+  // Net comes from the fold when the snapshot has it; a snapshot with gross but
+  // no net buckets (older build) derives it from the gas map, and one without a
+  // gas map prints the gross figure rather than a guessed net.
+  const netOf = (chain: string) => {
+    if (netByChain[chain] !== undefined) return netByChain[chain];
+    if (metrics.gasByChainToday === undefined) return grossOf(chain);
+    return grossOf(chain) - (gasByChain[chain] ?? 0);
+  };
+  const hasGas = metrics.gasByChainToday !== undefined;
+  const detailOf = (chain: string) => {
+    const v = byChain[chain] ?? { live: 0, paper: 0 };
+    const gasPart = hasGas ? ` · gas −${fmtPnl(gasByChain[chain] ?? 0)}` : "";
+    return `gross +${fmtPnl(v.live + v.paper)}${gasPart} · live +${fmtPnl(v.live)} · paper +${fmtPnl(v.paper)}`;
+  };
   const pnlLines: string[] = [];
   if (chainKeys.length === 0) {
     pnlLines.push(
@@ -591,23 +683,35 @@ export function buildSignalMessage(
     );
   } else if (chainKeys.length === 1) {
     const chain = chainKeys[0];
-    const v = byChain[chain];
     const unit = nativeUnitForChain(chain);
     pnlLines.push(
-      `  • Fleet PnL today: +${fmtPnl(v.live + v.paper)}${unit ? ` ${unit}` : ""} (${chain} · live +${fmtPnl(v.live)} · paper +${fmtPnl(v.paper)}) · opportunities: ${metrics.openOpportunities}`,
+      `  • Fleet PnL today: ${fmtSignedPnl(netOf(chain))}${unit ? ` ${unit}` : ""} net of gas (${chain} · ${detailOf(chain)}) · opportunities: ${metrics.openOpportunities}`,
     );
   } else {
     pnlLines.push(
-      `  • Fleet PnL today, per chain in native units (never summed):`,
+      `  • Fleet PnL today, per chain, net of gas (never summed):`,
     );
     for (const chain of chainKeys) {
-      const v = byChain[chain];
       const unit = nativeUnitForChain(chain);
       pnlLines.push(
-        `    – ${chain}: +${fmtPnl(v.live + v.paper)}${unit ? ` ${unit}` : ""} (live +${fmtPnl(v.live)} · paper +${fmtPnl(v.paper)})`,
+        `    – ${chain}: ${fmtSignedPnl(netOf(chain))}${unit ? ` ${unit}` : ""} net (${detailOf(chain)})`,
       );
     }
     pnlLines.push(`  • Opportunities: ${metrics.openOpportunities}`);
+  }
+  // Lifetime PnL is chain-scoped too, and it is the live-only total net of the
+  // gas its receipts recorded — never one figure summed over different chains.
+  const lifetimeByChain = metrics.lifetimePnlByChain ?? {};
+  const lifetimeKeys = Object.keys(lifetimeByChain).sort();
+  if (lifetimeKeys.length > 0) {
+    const parts = lifetimeKeys.map((chain) => {
+      const unit = nativeUnitForChain(chain);
+      const label = chain === "evm" ? "evm (aggregate)" : chain;
+      return `${label} ${fmtSignedPnl(lifetimeByChain[chain])}${unit ? ` ${unit}` : ""}`;
+    });
+    pnlLines.push(
+      `  • Lifetime PnL, live only, net of gas (never summed): ${parts.join(" · ")}`,
+    );
   }
   const terminalSplit =
     metrics.paperCount === undefined

@@ -11,6 +11,8 @@
  * complete secure pairing before anything beyond /start /pair /help works.
  */
 
+import { nativeUnitForChain } from "./telegram";
+
 // ---------------------------------------------------------------------------
 // Types shared with the backend
 // ---------------------------------------------------------------------------
@@ -1190,7 +1192,12 @@ export interface MetricsLite {
   successesToday: number;
   winRate: number;
   pnlToday: number;
+  /** Legacy mixed-unit scalar — never rendered; the per-chain maps are. */
   lifetimePnl: number;
+  /** Today's PnL per chain AFTER real gas, in each chain's native unit. */
+  netPnlByChainToday?: Record<string, number>;
+  /** All-time live PnL per chain, net of the real gas burned. */
+  lifetimePnlByChain?: Record<string, number>;
   openOpportunities: number;
   scansToday: number;
   liveCount: number;
@@ -1220,6 +1227,25 @@ export function dashboardMessage(
     : "🌙 All market sessions closed";
   const mins = Math.max(0, Math.round((session.nextChangeAt - session.now) / 60000));
   const nextIn = mins >= 60 ? `${Math.floor(mins / 60)}h ${mins % 60}m` : `${mins}m`;
+  // PnL is chain-scoped and net of gas: a SOL amount is never added to a BNB
+  // one, and the figure shown is what the receipts leave after gas.
+  const chainPnlLine = (
+    label: string,
+    buckets: Record<string, number> | undefined,
+  ): string | null => {
+    const keys = Object.keys(buckets ?? {}).sort();
+    if (keys.length === 0) return null;
+    const parts = keys.map((chain) => {
+      const unit = nativeUnitForChain(chain);
+      const value = buckets![chain];
+      return `${chain} ${value >= 0 ? "+" : ""}${fmtNum(value)}${unit ? ` ${unit}` : ""}`;
+    });
+    return `• ${label}${keys.length > 1 ? " (per chain, never summed)" : ""}: ${parts.join(" · ")}`;
+  };
+  const pnlLines = [
+    chainPnlLine("PnL today, net of gas", metrics.netPnlByChainToday),
+    chainPnlLine("Lifetime, live only, net of gas", metrics.lifetimePnlByChain),
+  ].filter((line): line is string => line !== null);
   return {
     text: [
       "⚡ **FlashBolt Dashboard**",
@@ -1236,7 +1262,7 @@ export function dashboardMessage(
       "🕸 **Fleet**",
       `• Terminals ${metrics.activeTerminals} · bots ${metrics.runningBots} · live ${metrics.liveCount}`,
       `• Executions today ${metrics.executionsToday} · wins ${metrics.successesToday} (${metrics.winRate}%)`,
-      `• PnL today +${fmtNum(metrics.pnlToday)} · lifetime +${fmtNum(metrics.lifetimePnl)}`,
+      ...pnlLines,
       `• Opportunities ${metrics.openOpportunities} · scans ${metrics.scansToday}`,
       `• Networks ${metrics.networks.mainnet} mainnet / ${metrics.networks.testnet} testnet · chains ${metrics.chains.length}`,
     ].join("\n"),

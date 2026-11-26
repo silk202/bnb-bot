@@ -196,6 +196,21 @@ The channel is a record, so every post states what really happened:
   one currency. A chain the board cannot name keeps its amount but carries no unit,
   and a snapshot without per-chain buckets prints no currency at all instead of
   the old mixed sum labelled `BNB`.
+- **Net, not gross.** The headline today figure is each chain's LIVE gross minus
+  the gas its receipts recorded (`gasUsedBnb`), so a reverted tx counts as the
+  gas it burned and a paper fill — whose simulated gas is not money — adds
+  nothing. The board prints the gross and gas beside the net (`+0.0320 BNB net of
+  gas (bsc · gross +0.0421 · gas −0.0080 · live +0.0400 · paper +0.0021)`), and
+  a chain whose only live rows reverted keeps its bucket so the loss is visible.
+  Paper credits are shown, never headlined.
+- **Lifetime PnL is per chain too.** It is computed from the materialized
+  per-user `pnlStats` doc (live rows only, net of the real gas burned), never by
+  summing `terminalStates.lifetimePnl` — that scalar credits paper fills and has
+  no gas total, and a SOL terminal's amount must never be added to a BNB one.
+  `pnlStats` splits Solana from the EVM aggregate, so an EVM total is attributed
+  to its own chain only when the fleet runs a single EVM chain; otherwise it is
+  printed as `evm (aggregate)` with no unit rather than given a chain it may not
+  belong to.
 
 ## Verification
 

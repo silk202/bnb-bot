@@ -258,12 +258,50 @@ async function computeFleetMetrics(ctx: QueryCtx): Promise<FleetMetrics> {
       livePnlToday,
       paperPnlToday,
       pnlByChainToday,
+      gasByChainToday,
+      netPnlByChainToday,
       blockedToday,
     } = day;
     // Only a fallback for pre-chain-scoping snapshots: these amounts are in
     // mixed native units and must never be rendered as one currency.
     const pnlToday = Math.round((livePnlToday + paperPnlToday) * 1e6) / 1e6;
     const onChainToday = liveWinsToday;
+
+    // LIFETIME PnL, chain-scoped. `terminalStates.lifetimePnl` is NOT the
+    // source any more: that scalar credits paper fills too and carries no gas
+    // total, so summing it across terminals added a SOL amount to a BNB one
+    // while calling the result "lifetime PnL". The materialized per-user
+    // pnlStats doc is live-only and records the real gas burned. It splits
+    // Solana from the EVM aggregate, so an EVM state is attributed to its own
+    // chain only when the fleet runs a single EVM chain; otherwise the aggregate
+    // is bucketed as "evm" (no single native unit) instead of pretending.
+    const pnlStatsRows = await ctx.db.query("pnlStats").collect();
+    const statsByUser = new Map(
+      pnlStatsRows.map((row) => [row.userId as string, row]),
+    );
+    // A terminal state's `chainKey` is the EVM chain the scanner is pointed at;
+    // the same state also runs the SOL bot, so its `lifetimePnl` scalar mixes
+    // both unit families. The pnlStats doc is what can be split correctly.
+    const evmChains = new Set(states.map((s) => String(s.chainKey)));
+    const evmKey = evmChains.size === 1 ? [...evmChains][0] : "evm";
+    const lifetimePnlByChain: Record<string, number> = {};
+    for (const s of states) {
+      const stats = statsByUser.get(s.userId as string);
+      if (!stats) continue;
+      const solNet = stats.solGrossProfit - stats.solGasBurned;
+      if (stats.solLiveCount > 0 || solNet !== 0) {
+        lifetimePnlByChain.solana =
+          Math.round(((lifetimePnlByChain.solana ?? 0) + solNet) * 1e6) / 1e6;
+      }
+      const evmNet =
+        stats.grossProfit -
+        stats.solGrossProfit -
+        (stats.gasBurned - stats.solGasBurned);
+      if (stats.liveCount - stats.solLiveCount > 0 || evmNet !== 0) {
+        lifetimePnlByChain[evmKey] =
+          Math.round(((lifetimePnlByChain[evmKey] ?? 0) + evmNet) * 1e6) / 1e6;
+      }
+    }
 
     let runningBots = 0;
     let openOpportunities = 0;
@@ -297,6 +335,9 @@ async function computeFleetMetrics(ctx: QueryCtx): Promise<FleetMetrics> {
           : 0,
       pnlToday: Math.round(pnlToday * 1e6) / 1e6,
       onChainToday,
+      // Legacy mixed-unit scalar (paper-inclusive state totals). Kept for older
+      // snapshots and stored signals; nothing renders it — every readout shows
+      // `lifetimePnlByChain` instead.
       lifetimePnl: Math.round(lifetimePnl * 1e6) / 1e6,
       payoutsTotal: Math.round(payoutsTotal * 1e6) / 1e6,
       openOpportunities,
@@ -311,6 +352,9 @@ async function computeFleetMetrics(ctx: QueryCtx): Promise<FleetMetrics> {
       paperWinsToday,
       blockedToday,
       pnlByChainToday,
+      gasByChainToday,
+      netPnlByChainToday,
+      lifetimePnlByChain,
       networks,
       chains: [...chains],
     };
@@ -339,7 +383,10 @@ export const collectMetrics = internalQuery({
           cached.liveExecutionsToday === undefined ||
           cached.liveWinsToday === undefined ||
           cached.blockedToday === undefined ||
-          cached.pnlByChainToday === undefined
+          cached.pnlByChainToday === undefined ||
+          cached.gasByChainToday === undefined ||
+          cached.netPnlByChainToday === undefined ||
+          cached.lifetimePnlByChain === undefined
         ) {
           return await computeFleetMetrics(ctx);
         }
@@ -426,6 +473,7 @@ export const recordSignal = internalMutation({
       executionsToday: v.number(),
       successesToday: v.number(),
       lifetimePnl: v.number(),
+      lifetimePnlByChain: v.optional(v.record(v.string(), v.number())),
       openOpportunities: v.number(),
       scansToday: v.number(),
       networks: v.object({ mainnet: v.number(), testnet: v.number() }),
@@ -488,6 +536,7 @@ async function computeAndSendSignal(
       executionsToday: metrics.executionsToday,
       successesToday: metrics.successesToday,
       lifetimePnl: metrics.lifetimePnl,
+      lifetimePnlByChain: metrics.lifetimePnlByChain,
       openOpportunities: metrics.openOpportunities,
       scansToday: metrics.scansToday,
       networks: metrics.networks,

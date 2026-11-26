@@ -5,6 +5,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { api } from "@/convex/_generated/api";
+import { nativeUnitForChain } from "@/lib/telegram";
 import { cn } from "@/lib/utils";
 import { useAction, useQuery } from "convex/react";
 import {
@@ -374,10 +375,21 @@ export default function Signals() {
                         : "—"
                     }
                   />
-                  <StatRow
-                    label="Lifetime PnL"
-                    value={`+${latest.metrics.lifetimePnl.toFixed(4)} BNB`}
-                  />
+                  {Object.entries(latest.metrics.lifetimePnlByChain ?? {})
+                    .sort(([a], [b]) => a.localeCompare(b))
+                    .map(([chain, net]) => {
+                      const unit = nativeUnitForChain(chain);
+                      return (
+                        <StatRow
+                          key={chain}
+                          label={`Lifetime PnL · ${chain === "evm" ? "EVM aggregate" : chain}`}
+                          value={`${net >= 0 ? "+" : "−"}${Math.abs(net).toFixed(4)}${unit ? ` ${unit}` : ""}`}
+                        />
+                      );
+                    })}
+                  {Object.keys(latest.metrics.lifetimePnlByChain ?? {}).length === 0 && (
+                    <StatRow label="Lifetime PnL" value="— (computed on the next signal)" />
+                  )}
                   <StatRow label="Open opportunities" value={String(latest.metrics.openOpportunities)} />
                   <StatRow label="Scans today" value={String(latest.metrics.scansToday)} />
                 </div>

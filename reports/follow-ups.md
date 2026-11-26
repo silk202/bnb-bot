@@ -5016,3 +5016,151 @@ documented legacy scalar.
    51–54 is live; the webhook needs re-registering after any deploy.
 10. **Push is still 403** — `GIT_API` authenticates as a read-only `silk202`
     identity; landing these commits needs a token with Contents: write.
+
+## Round 55 — net PnL after gas, chain-keyed lifetime PnL, and a review of Rounds 51–54
+
+Request: *"code review, net pnl after gas, chain-key lifetime pnl"*.
+
+### 1. Net PnL after real gas
+
+`foldDayMetrics` now deducts the gas the receipts recorded. Rules, each chosen
+so the board states only what happened:
+
+- gas is real money on any **live** row (`isLiveTxHash`), including a `failed`
+  one — a reverted tx paid gas and earned nothing, so it is a net loss, not a
+  zero;
+- **blocked / below_floor** rows never signed, so they never contribute gas;
+- **paper** rows pay no gas — a simulated gas number is not money, so a paper
+  row's `gasUsedBnb` is ignored even if a caller wrote one;
+- a chain whose only live rows reverted still gets a PnL bucket, so the loss is
+  printed instead of an empty gross list.
+
+The fold returns `liveGasToday`, `gasByChainToday` and `netPnlByChainToday`;
+`FleetMetrics` carries the same per-chain maps and the board headline is the net:
+
+```
+• Fleet PnL today: +0.0320 BNB net of gas (bsc · gross +0.0421 · gas −0.0080 ·
+  live +0.0400 · paper +0.0021) · opportunities: 6
+```
+
+Net is **live only**: a paper win is a model outcome, so it appears in the
+live/paper split but never in the net figure. A negative net prints with `−`
+(`−0.0020 BNB`), never as `+...`.
+
+`collectMetrics` recomputes a cached snapshot that lacks any of
+`gasByChainToday`, `netPnlByChainToday` or `lifetimePnlByChain`.
+
+### 2. Lifetime PnL is chain-keyed
+
+`terminalStates.lifetimePnl` was the source of the fleet "lifetime" figure and
+is unfit for it: `applyExecution` writes
+`state.lifetimePnl + (isSuccess ? args.amountBnb : 0)` — paper successes included
+— it carries no gas total, and one state scalar holds both the EVM and the SOL
+side of that user (the state's `chainKey` is EVM-only; the SOL bot runs from the
+same state). Summing it across terminals therefore added SOL to BNB and called
+the result "lifetime PnL".
+
+The fleet lifetime figure now comes from the materialized per-user `pnlStats`
+doc: live rows only, net of the real gas burned. Attribution is honest about
+what that doc can split:
+
+- Solana totals (`solGrossProfit − solGasBurned`) → the `solana` bucket, in SOL;
+- the EVM remainder → the state's own chain key only when the fleet runs a single
+  EVM chain, otherwise the `evm (aggregate)` bucket with **no** unit, because the
+  doc does not split bsc/ethereum/arbitrum/polygon.
+
+The channel board, the Telegram dashboard and the in-app Signals card all print
+one figure per chain in its own unit and never a cross-chain total. The legacy
+mixed scalar stays on `FleetMetrics` and on stored signals for older readers, and
+nothing renders it.
+
+### 3. Code review of Rounds 51–54 (findings)
+
+Verified against the code, not from memory:
+
+1. **`state.lifetimePnl` credits paper fills.** `src/convex/terminal.ts:1474`
+   and `:2444` add `amountBnb` on any `success`, paper included, while `balance`
+   credits paper only. The number therefore mixes a paper balance with live
+   earnings. Rounds 51–54 stopped *displaying* it as a fleet figure; the field
+   itself is still wrong. Fixing it changes stored history and the
+   `purgeCorruptedSolPaper` reversal, so it needs a recompute, not a silent
+   write change (follow-up 1).
+2. **Terminal counters count guard refusals as executions and losses.**
+   `nextExecutionsToday = executionsToday + 1` runs for `blocked` /
+   `below_floor` too, and `successRate` divides by it. `/status`, `/bnb`, `/sol`
+   and `Bot.tsx` still report those numbers, so a terminal's "today" disagrees
+   with the fleet board's `blockedToday` split. Not changed here: it is the
+   state write path, not the board.
+3. **`lifetimePnl` has no gas term at all.** Even live-only, the state figure is
+   gross; there is no per-state gas accumulator. This is why the lifetime figure
+   had to come from `pnlStats`.
+4. **`_legacyBody` is dead, duplicated write code.** `src/convex/terminal.ts:2401`
+   is a ~200-line copy of `applyExecution` that nothing calls (only its
+   definition matches `_legacyBody`). Any fix applied to one path will drift from
+   the other; delete it or route both through one helper.
+5. **`onChainToday = liveWinsToday`** (`src/convex/signals.ts`). The name says
+   on-chain executions; the value is live wins. Nothing reads it (only the type
+   and a fixture), so it is a trap for the next consumer.
+6. **`botPnlSummary.simGross` is not gross.** It is assigned `stats.simNet`
+   (same as `simCredited`); paper has no costs so the values coincide today, but
+   the name promises a different quantity.
+7. **Mixed-unit `pnlToday` survives as a fallback.** It is still the sum of
+   native amounts across chains; it is only reachable when a snapshot predates
+   per-chain buckets, and it prints without a currency. Kept for old fixtures,
+   never rendered as BNB.
+8. **`amountBnb`/`gasUsedBnb` are misnomers on SOL rows** (they hold native SOL
+   amounts). Any public API should rename before exposing them.
+9. **The Signals card win rate is fleet-wide** (`successesToday /
+   executionsToday` from the stored signal metrics), so paper wins still raise
+   it; the card has no live/paper split.
+10. **No regression in the gated channel post itself:** the trade alert still
+    requires a real hash at the terminal (`isLiveTxHash`), `buildTradeAlert`
+    watermarks a `sim-` pseudo-hash as paper, and a `sim: false` with no hash
+    would only be reachable by a caller that skips the gate — a defensive gap,
+    not a live path.
+
+### 4. Changes made in this round
+
+- `src/lib/telegram.ts` — `DayMetricsRow.gasUsedBnb`, `liveGasToday`,
+  `gasByChainToday`, `netPnlByChainToday`, `FleetMetrics.lifetimePnlByChain`;
+  gas and net in `foldDayMetrics`; `fmtSignedPnl`; net headline and per-chain
+  lifetime line in `buildSignalMessage`; chain list is the union of gross, gas
+  and net buckets.
+- `src/convex/signals.ts` — per-chain lifetime from `pnlStats` (live only, net of
+  gas, documented EVM-aggregate rule); new fields in `FleetMetrics`; cache guard.
+- `src/convex/schema.ts`, `src/convex/signals.ts` — `telegramSignals.metrics.
+  lifetimePnlByChain` (optional, so stored signals from older builds still read).
+- `src/lib/telegramBot.ts` — dashboard prints per-chain net-today and lifetime
+  lines instead of the mixed `PnL today +… · lifetime +…` pair.
+- `src/pages/terminal/Signals.tsx` — lifetime PnL per chain with native units;
+  old signals say `— (computed on the next signal)` instead of a BNB total.
+- `TELEGRAM.md` — net-of-gas rule and chain-keyed lifetime under "Channel post
+  integrity".
+- Tests: gas deducted on live rows only (including a reverted one), paper gas
+  ignored, gas-only chain keeps its bucket, negative net prints `−`, lifetime
+  never summed, legacy snapshot still renders no currency.
+
+### Checks
+
+- `bun run typecheck` — 0
+- `bun test src/lib/__tests__/telegram.test.ts src/lib/__tests__/telegram-menu.test.ts`
+  — 55 pass / 0 fail
+- `bun run check:telegram-docs` — ok (40 menu commands documented, 39 on /help)
+
+### Follow-ups
+
+1. Recompute `lifetimePnl` from live rows only (and subtract gas), with a
+   one-time migration, then delete the paper-inclusive semantics.
+2. Make the terminal state counters separate guard refusals from executions, so
+   `/status` matches the fleet board.
+3. Delete `_legacyBody` (dead duplicate write path).
+4. Rename `amountBnb` / `gasUsedBnb` to native-neutral names before any public
+   API exposes them.
+5. Split the Signals card win rate live/paper.
+6. Extend `pnlStats` with per-chain totals so the EVM aggregate can be split
+   into bsc/ethereum/arbitrum/polygon and the `evm` bucket disappears.
+7. Deploy is still blocked by the Convex free-plan function limit; the webhook
+   needs re-registering after any deploy, and `shiny-bulldog-311` remains
+   untouched.
+8. Push still needs a token with Contents: write (the restored worktree has no
+   credentials).

@@ -68,6 +68,9 @@ const METRICS: FleetMetrics = {
   paperWinsToday: 3,
   blockedToday: 6,
   pnlByChainToday: { bsc: { live: 0.04, paper: 0.0021 } },
+  gasByChainToday: { bsc: 0.008 },
+  netPnlByChainToday: { bsc: 0.032 },
+  lifetimePnlByChain: { bsc: 1.2 },
   networks: { mainnet: 2, testnet: 1 },
   chains: ["bsc", "ethereum", "arbitrum", "polygon"],
 };
@@ -318,7 +321,8 @@ describe("buildSignalMessage — the session dashboard delivered to the channel"
         "  • Terminals: 3 active (live 1 · paper 2) · 2 bots running",
         "  • Executions today: 14 (live 4 · paper 10) · wins 11 (79%) (live 8 · paper 3)",
         "  • Guard-blocked today: 6 (never signed — excluded from executions and wins)",
-        "  • Fleet PnL today: +0.0421 BNB (bsc · live +0.0400 · paper +0.0021) · opportunities: 6",
+        "  • Fleet PnL today: +0.0320 BNB net of gas (bsc · gross +0.0421 · gas −0.0080 · live +0.0400 · paper +0.0021) · opportunities: 6",
+        "  • Lifetime PnL, live only, net of gas (never summed): bsc +1.2000 BNB",
         "  • Network split: 2 mainnet / 1 testnet",
         "",
         "⏭ Next change: 🇬🇧 London closes in 4h",
@@ -339,6 +343,9 @@ describe("buildSignalMessage — the session dashboard delivered to the channel"
       paperWinsToday: undefined,
       blockedToday: undefined,
       pnlByChainToday: undefined,
+      gasByChainToday: undefined,
+      netPnlByChainToday: undefined,
+      lifetimePnlByChain: undefined,
     };
     const msg = buildSignalMessage(session, SCORE, legacy, "session_update");
     expect(msg.body).toContain("• Terminals: 3 active · 2 bots running");
@@ -357,12 +364,46 @@ describe("buildSignalMessage — the session dashboard delivered to the channel"
         bsc: { live: 0.04, paper: 0.0021 },
         solana: { live: 0, paper: 0.0575 },
       },
+      gasByChainToday: { bsc: 0.008 },
+      netPnlByChainToday: { bsc: 0.032, solana: 0 },
     };
     const msg = buildSignalMessage(session, SCORE, multi, "session_update");
-    expect(msg.body).toContain("per chain in native units (never summed)");
-    expect(msg.body).toContain("– bsc: +0.0421 BNB (live +0.0400 · paper +0.0021)");
-    expect(msg.body).toContain("– solana: +0.0575 SOL (live +0.0000 · paper +0.0575)");
+    expect(msg.body).toContain("per chain, net of gas (never summed)");
+    expect(msg.body).toContain(
+      "– bsc: +0.0320 BNB net (gross +0.0421 · gas −0.0080 · live +0.0400 · paper +0.0021)",
+    );
+    expect(msg.body).toContain(
+      "– solana: +0.0000 SOL net (gross +0.0575 · gas −0.0000 · live +0.0000 · paper +0.0575)",
+    );
     expect(msg.body).not.toContain("0.0996");
+  });
+
+  test("the headline is net of gas, and a losing live day is negative", () => {
+    const session = sessionStateAt(NOON_UTC);
+    const losing: FleetMetrics = {
+      ...METRICS,
+      pnlByChainToday: { bsc: { live: 0, paper: 0 } },
+      gasByChainToday: { bsc: 0.002 },
+      netPnlByChainToday: { bsc: -0.002 },
+      lifetimePnlByChain: { bsc: 0 },
+    };
+    const msg = buildSignalMessage(session, SCORE, losing, "session_update");
+    expect(msg.body).toContain("• Fleet PnL today: −0.0020 BNB net of gas (bsc · gross +0.0000");
+    expect(msg.body).not.toContain("+−");
+  });
+
+  test("lifetime PnL is one figure per chain in its own unit, never summed", () => {
+    const session = sessionStateAt(NOON_UTC);
+    const msg = buildSignalMessage(
+      session,
+      SCORE,
+      { ...METRICS, lifetimePnlByChain: { bsc: 1.2, solana: -0.4 } },
+      "session_update",
+    );
+    expect(msg.body).toContain(
+      "Lifetime PnL, live only, net of gas (never summed): bsc +1.2000 BNB · solana −0.4000 SOL",
+    );
+    expect(msg.body).not.toContain("0.8000");
   });
 
   test("a solana-only day is never labelled BNB", () => {
@@ -371,9 +412,14 @@ describe("buildSignalMessage — the session dashboard delivered to the channel"
       ...METRICS,
       pnlToday: 0.0575,
       pnlByChainToday: { solana: { live: 0, paper: 0.0575 } },
+      gasByChainToday: {},
+      netPnlByChainToday: { solana: 0 },
+      lifetimePnlByChain: {},
     };
     const msg = buildSignalMessage(session, SCORE, solOnly, "session_update");
-    expect(msg.body).toContain("+0.0575 SOL (solana · live +0.0000 · paper +0.0575)");
+    // A paper-only day nets zero: model credits are shown, never headlined.
+    expect(msg.body).toContain("+0.0000 SOL net of gas (solana · gross +0.0575 · gas −0.0000");
+    expect(msg.body).toContain("paper +0.0575");
     expect(msg.body).not.toContain("BNB");
   });
 
@@ -454,6 +500,27 @@ describe("foldDayMetrics — the day counters the board is built from", () => {
     expect(day.executionsToday).toBe(1);
     expect(day.successesToday).toBe(0);
     expect(day.pnlByChainToday).toEqual({});
+  });
+
+  test("Real gas is deducted from net PnL on live rows only", () => {
+    const day = foldDayMetrics([
+      { status: "success", txHash: "0xabc", chain: "bsc", amountBnb: 0.05, gasUsedBnb: 0.004 },
+      { status: "failed", txHash: "0xdef", chain: "bsc", amountBnb: 0, gasUsedBnb: 0.002 },
+      { status: "success", txHash: "sim-9ms-1rpc", chain: "solana", amountBnb: 0.01, gasUsedBnb: 9 },
+    ]);
+    expect(day.liveGasToday).toBe(0.006);
+    // bsc: 0.05 gross − (0.004 + 0.002) gas; the paper row's 9 is not money.
+    expect(day.gasByChainToday).toEqual({ bsc: 0.006 });
+    // Net is live only — the paper 0.01 SOL is not earnings and has no bucket.
+    expect(day.netPnlByChainToday).toEqual({ bsc: 0.044 });
+  });
+
+  test("A gas-only chain keeps its bucket so the loss is visible", () => {
+    const day = foldDayMetrics([
+      { status: "failed", txHash: "0xdef", chain: "solana", amountBnb: 0, gasUsedBnb: 0.002 },
+    ]);
+    expect(day.pnlByChainToday).toEqual({ solana: { live: 0, paper: 0 } });
+    expect(day.netPnlByChainToday).toEqual({ solana: -0.002 });
   });
 
   test("Native units are explicit and unknown chains carry none", () => {

@@ -754,6 +754,9 @@ const schema = defineSchema(
         executionsToday: v.number(),
         successesToday: v.number(),
         lifetimePnl: v.number(),
+        // All-time live PnL per chain, net of the real gas burned. Optional:
+        // signals stored before this split carry only the legacy mixed scalar.
+        lifetimePnlByChain: v.optional(v.record(v.string(), v.number())),
         openOpportunities: v.number(),
         scansToday: v.number(),
         networks: v.object({ mainnet: v.number(), testnet: v.number() }),
