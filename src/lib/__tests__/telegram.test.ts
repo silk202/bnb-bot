@@ -4,6 +4,7 @@ import {
   buildTelegramPayload,
   buildTradeAlert,
   isChannelAllowed,
+  isLiveTxHash,
   mergeSessionOverrides,
   SESSION_DEFS,
   sessionStateAt,
@@ -177,6 +178,36 @@ describe("buildTradeAlert — flash-loan trade + earnings message", () => {
       txHash: "0xabcdef1234567890abcdef",
     });
     expect(alert.title).toBe("Trade executed · subscriber · +0.1250 BNB");
+  });
+
+  test("a `sim-` pseudo-hash is paper — watermarked, never a live trade", () => {
+    const alert = buildTradeAlert({ ...base, lender: null, txHash: "sim-740ms-3rpc" });
+    expect(alert.title).toBe("SIM trade — paper fill · operator · +0.1250 BNB");
+    expect(alert.body).toContain("simulated (no on-chain tx)");
+    expect(alert.body).not.toContain("tx sim-740");
+  });
+
+  test("an explicit sim flag watermarks even when a hash is present", () => {
+    const alert = buildTradeAlert({ ...base, sim: true });
+    expect(alert.title).toContain("SIM trade — paper fill");
+    expect(alert.body).toContain("simulated (no on-chain tx)");
+  });
+});
+
+describe("isLiveTxHash — THE live/paper rule shared by the ledger and the board", () => {
+  test("only a real transaction hash is live", () => {
+    expect(isLiveTxHash("0xabcdef1234567890abcdef")).toBe(true);
+    expect(isLiveTxHash("5j7s8k9qabcdefghijkl")).toBe(true);
+  });
+
+  test("a `sim-` pseudo-hash is a paper marker, not an on-chain trade", () => {
+    expect(isLiveTxHash("sim-740ms-3rpc")).toBe(false);
+  });
+
+  test("absent or empty hashes are paper", () => {
+    expect(isLiveTxHash(undefined)).toBe(false);
+    expect(isLiveTxHash(null)).toBe(false);
+    expect(isLiveTxHash("")).toBe(false);
   });
 });
 

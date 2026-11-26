@@ -182,7 +182,8 @@ The channel is a record, so every post states what really happened:
 - **Mode is visible.** The session board prints the live/paper split beside the
   terminal, execution and PnL lines (`live 1 · paper 2`, `live 4 · paper 10`,
   `live +0.0400 · paper +0.0021`), computed from the real execution rows (live =
-  a row with an on-chain hash). Paper fills are recorded as successes, so
+  a row with a real on-chain hash; a `sim-` pseudo-hash is a paper marker, the
+  same rule the ledger fold uses). Paper fills are recorded as successes, so
   without the split a simulated fleet reads as 100 % wins on live capital.
 
 ## Verification

@@ -420,7 +420,7 @@ export const overlayGateExecutionHttp = httpAction(async (ctx, request) => {
     headers: overlayCors(),
   });
 });
-import { buildTradeAlert } from "../lib/telegram";
+import { buildTradeAlert, isLiveTxHash } from "../lib/telegram";
 import { BNB_MAX_LOAN_CAP, CHAIN_INFO } from "../lib/flashbolt";
 
 type ExecutionStatus = "success" | "blocked" | "below_floor" | "failed";
@@ -1551,11 +1551,11 @@ async function applyExecution(
       // "SOL") — otherwise it is derived from the terminal's chain.
       const symbol = args.nativeSymbol ?? NATIVE_SYMBOL[state.chainKey] ?? "BNB";
       const earnings = payout > 0 ? payout : args.amountBnb;
-      // PUBLIC CHANNEL GATE: a row without a transaction hash is a paper /
-      // simulated fill. It stays in the ledger and is mirrored to the
-      // operator's private chats (marked SIM there), but it must never reach
-      // the channel dressed as an executed trade.
-      if (args.txHash) {
+      // PUBLIC CHANNEL GATE: a row without a REAL transaction hash is a paper /
+      // simulated fill (a `sim-` pseudo-hash included). It stays in the ledger
+      // and is mirrored to the operator's private chats (marked SIM there),
+      // but it must never reach the channel dressed as an executed trade.
+      if (isLiveTxHash(args.txHash)) {
         const { title, body } = buildTradeAlert({
           role,
           amountBnb: args.amountBnb,
@@ -1589,8 +1589,9 @@ async function applyExecution(
           earnings,
           txHash: args.txHash,
           // Live ledger taxonomy applied uniformly: ⛓ LIVE = real on-chain
-          // txHash; 🧪 SIM = no txHash (paper) — SIM alerts fan out silent.
-          sim: !args.txHash,
+          // txHash; 🧪 SIM = no txHash or a `sim-` marker (paper) — SIM alerts
+          // fan out silent.
+          sim: !isLiveTxHash(args.txHash),
         },
       );
     } catch {
@@ -2509,8 +2510,8 @@ const _legacyBody = async (ctx: MutationCtx, args: {
         // "SOL") — otherwise it is derived from the terminal's chain.
         const symbol = args.nativeSymbol ?? NATIVE_SYMBOL[state.chainKey] ?? "BNB";
         const earnings = payout > 0 ? payout : args.amountBnb;
-        // Same channel gate as applyExecution: no tx hash, no channel post.
-        if (args.txHash) {
+        // Same channel gate as applyExecution: no real tx hash, no channel post.
+        if (isLiveTxHash(args.txHash)) {
           const { title, body } = buildTradeAlert({
             role,
             amountBnb: args.amountBnb,
@@ -2543,6 +2544,7 @@ const _legacyBody = async (ctx: MutationCtx, args: {
             network: args.network ?? state.network,
             earnings,
             txHash: args.txHash,
+            sim: !isLiveTxHash(args.txHash),
           },
         );
       } catch {

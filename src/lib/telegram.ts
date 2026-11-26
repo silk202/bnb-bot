@@ -87,9 +87,10 @@ export interface TradeAlertInput {
   txHash: string | null | undefined;
   /**
    * True when this alert describes a simulated/paper fill that never reached
-   * a chain. Defaults to `!txHash`: a row without a transaction can never be
-   * rendered as an executed trade. The terminal additionally gates the public
-   * channel on `txHash`, so the watermark is the second line of defence.
+   * a chain. Defaults to `!isLiveTxHash(txHash)`: a row without a real
+   * transaction (including a `sim-` pseudo-hash) can never be rendered as an
+   * executed trade. The terminal additionally gates the public channel on the
+   * same rule, so the watermark is the second line of defence.
    */
   sim?: boolean;
   /**
@@ -121,14 +122,32 @@ export function fmtSignLatency(signingLatencyMs: number | undefined): string {
 }
 
 /**
+ * THE single live/paper rule for an execution row, shared by the PnL fold
+ * (`foldPnlRow`), the retention sweep, the histories and now the board and the
+ * channel gate: a `sim-` pseudo-hash is a paper trail marker (never
+ * broadcast), so only a real hash is LIVE. `Boolean(txHash)` is NOT enough —
+ * Scanner writes `sim-<latency>ms-<n>rpc`, which would otherwise count as a
+ * live trade and reach the channel as `Trade executed`.
+ */
+export function isLiveTxHash(txHash: string | null | undefined): boolean {
+  return typeof txHash === "string" && txHash.length > 0 && !txHash.startsWith("sim-");
+}
+
+/**
  * Format the ONLY trade alert the channel carries: a successful flash-loan
  * execution + its earnings. Mirrors the exact format the backend has always
  * delivered; the only addition is the measured signing latency when the
  * caller provides one.
  */
 export function buildTradeAlert(input: TradeAlertInput): TradeAlert {
-  const sim = input.sim ?? !input.txHash;
-  const txPart = input.txHash ? ` · tx ${input.txHash.slice(0, 10)}…` : "";
+  const sim = input.sim ?? !isLiveTxHash(input.txHash);
+  // A `sim-<latency>ms-<n>rpc` trail marker is not a transaction and must not
+  // be rendered as one (`tx sim-740ms-3rpc` read like an on-chain hash).
+  const liveHash =
+    typeof input.txHash === "string" && isLiveTxHash(input.txHash)
+      ? input.txHash
+      : null;
+  const txPart = liveHash ? ` · tx ${liveHash.slice(0, 10)}…` : "";
   // Only render a lender when a borrow really happened. A spot Jupiter swap
   // (and a paper snipe) borrows nothing, and "lender —" read like one.
   const lenderPart = input.lender ? ` · lender ${input.lender}` : "";

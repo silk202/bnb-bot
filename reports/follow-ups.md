@@ -4858,3 +4858,46 @@ Both commits — `f3456c0` (Round 51 audit) and the Round 52 fix — remain loca
 repository: `git push` returns `403 Permission to silk202/bnb-bot.git denied to
 silk202`, and even the branch-protection read is 403. Landing them needs a token
 with Contents: write (fine-grained) or the `repo` scope (classic).
+
+## Round 53 — split counting fixed; the Round 52 change set reviewed
+
+The live/paper split added in Round 52 classified a row as live with
+`Boolean(e.txHash)`, but the ledger's own rule (`foldPnlRow`, the retention
+sweep, History / SolHistory, the bot history filters) is
+`txHash && !txHash.startsWith("sim-")`, because Scanner records a successful
+simulation as `sim-<latency>ms-<n>rpc`. A `sim-` row therefore counted as a
+LIVE execution, put its paper credit in the live PnL half, and — through the
+same `if (args.txHash)` gate — could still reach the channel as
+"Trade executed".
+
+Fixed once and reused:
+
+- `isLiveTxHash()` (`src/lib/telegram.ts`) is now the shared rule.
+- `computeFleetMetrics` counts live/paper with it, so the board's live/paper
+  executions and PnL halves agree with the ledger fold.
+- Both channel gates (`applyExecution` and the `_legacyBody` copy) and the
+  operator-chat `sim` flag use it.
+- `buildTradeAlert` defaults `sim` to `!isLiveTxHash(txHash)` and no longer
+  prints a `sim-` marker as `tx …` (the new test caught that residue).
+
+Tests added: a `sim-` hash is paper, an explicit `sim` flag still watermarks,
+and `isLiveTxHash` cases. Checks: `bun run typecheck`, the telegram and
+telegram-menu suites (44 pass / 0 fail), `bun run check:telegram-docs`.
+
+### Review findings left unchanged (reported, not silently fixed)
+
+- `paper` in the split means "not on-chain", so MEV-guard `blocked` and
+  `below_floor` attempts inflate the paper executions half. They are attempts,
+  not fills; `executionsToday` already meant attempts, and a three-way split
+  changes the board's contract.
+- `wins` / winRate remain fleet-wide (paper wins included). The split is
+  printed beside them, but those two numbers are not split.
+- The fleet PnL sum still adds native units across chains (SOL rows carry a SOL
+  amount in `amountBnb`) and the board labels the total BNB. Pre-existing; the
+  per-chain cards already avoid it, a chain-scoped board line would fix it.
+- A snapshot materialised by the pre-fix build would keep the wrong halves
+  until the 20-minute refresh. None can exist: this fix has never been
+  deployed, and Convex functions are still disabled on the free-plan limit.
+
+Push status is unchanged: both earlier commits and this one remain local
+(`GIT_API` is read-only for `silk202/bnb-bot`, 403 on push).

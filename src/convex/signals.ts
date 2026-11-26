@@ -52,6 +52,7 @@ import {
   type SessionDef,
   type SessionSnapshot,
   buildSignalMessage,
+  isLiveTxHash,
   mergeSessionOverrides,
   sessionStateAt,
   sessionStateAtWith,
@@ -248,6 +249,8 @@ async function computeFleetMetrics(ctx: QueryCtx): Promise<FleetMetrics> {
     // Live = a row that carries a real on-chain transaction hash. Everything
     // else is a paper fill, and the board must say so next to the counters —
     // paper fills are recorded `success`, so an unlabelled fleet reads 100 %.
+    // The rule is `isLiveTxHash`, NOT `Boolean(txHash)`: a `sim-` pseudo-hash
+    // is a paper trail marker and must land on the paper side of the split.
     let liveExecutionsToday = 0;
     let paperExecutionsToday = 0;
     let livePnlToday = 0;
@@ -255,7 +258,7 @@ async function computeFleetMetrics(ctx: QueryCtx): Promise<FleetMetrics> {
     for (const e of executions) {
       if (e.ts < dayStart) continue;
       executionsToday += 1;
-      const live = Boolean(e.txHash);
+      const live = isLiveTxHash(e.txHash);
       if (live) liveExecutionsToday += 1;
       else paperExecutionsToday += 1;
       if (e.status === "success") {
