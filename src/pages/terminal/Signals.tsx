@@ -375,7 +375,7 @@ export default function Signals() {
                     }
                   />
                   <StatRow
-                    label="Fleet PnL today"
+                    label="Lifetime PnL"
                     value={`+${latest.metrics.lifetimePnl.toFixed(4)} BNB`}
                   />
                   <StatRow label="Open opportunities" value={String(latest.metrics.openOpportunities)} />

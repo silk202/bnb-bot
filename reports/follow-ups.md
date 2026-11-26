@@ -4901,3 +4901,118 @@ telegram-menu suites (44 pass / 0 fail), `bun run check:telegram-docs`.
 
 Push status is unchanged: both earlier commits and this one remain local
 (`GIT_API` is read-only for `silk202/bnb-bot`, 403 on push).
+
+## Round 54 — wins split, chain-scoped PnL, blocked runs separated
+
+Round 53's review listed four things it had looked at and deliberately left
+alone (wins/win-rate not split, fleet PnL mixing SOL into a BNB total, `paper`
+including guard-blocked attempts, and the mixed-unit `pnlToday`). This round
+fixes the first three and documents the fourth, plus a brainstorm list.
+
+### 1. Wins split live/paper
+
+`computeFleetMetrics` now counts wins per mode (`liveWinsToday`,
+`paperWinsToday`) with the same `isLiveTxHash` rule as executions, and the board
+prints them beside the win total:
+
+```
+Executions today: 14 (live 4 · paper 10) · wins 11 (79%) (live 8 · paper 3)
+```
+
+`winRate` is unchanged in formula but its denominator is now executions only
+(see §3), so a day of guard refusals can no longer depress or inflate it.
+
+### 2. PnL scoped to the chain that earned it
+
+The old line summed `amountBnb` across every row and labelled the total `BNB`.
+`amountBnb` is the row's native amount, so a `solana` row contributed SOL to a
+figure printed as BNB — and the sampled production ledger is 500/500 rows
+`chain: "solana"`, i.e. the board's BNB label was wrong for every row it read.
+
+PnL is now bucketed per chain (`pnlByChainToday: { chain: { live, paper } }`)
+and rendered in each chain's own unit, never added together:
+
+```
+• Fleet PnL today, per chain in native units (never summed):
+  – bsc: +0.0421 BNB (live +0.0400 · paper +0.0021)
+  – solana: +0.0575 SOL (live +0.0000 · paper +0.0575)
+```
+
+A single-chain day keeps the one-line form (`+0.0421 BNB (bsc · live … · paper
+…)`). A chain with no known unit keeps its amount but no unit, and a snapshot
+from before this change prints no currency at all instead of `BNB`.
+
+### 3. Guard refusals are their own count
+
+`blocked` and `below_floor` rows are refusals: nothing was signed, broadcast or
+earned. They used to be counted as paper executions (and, being non-`success`,
+were therefore paper losses). They now land in `blockedToday` only:
+
+```
+• Guard-blocked today: 6 (never signed — excluded from executions and wins)
+```
+
+`executionsToday` therefore means "rows that reached an execution result"
+(`success` + `failed`); a `failed` row is still an execution and still a loss.
+
+### 4. One tested fold instead of inline loops
+
+The counting rules moved out of `computeFleetMetrics` into the pure
+`foldDayMetrics(rows, dayStart)` in `src/lib/telegram.ts` — the same module that
+owns `FleetMetrics`, `isLiveTxHash` and the board text — so the three rules
+above are unit-tested against real row shapes (`success` with a `0x` hash,
+`success` with a `sim-` hash, `failed`, `blocked`, `below_floor`). The cached
+snapshot guard now also recomputes when `liveWinsToday`, `blockedToday` or
+`pnlByChainToday` is missing, so a pre-Round-54 snapshot cannot serve a mixed
+total for its 25-minute TTL.
+
+Also fixed while in the same card: the in-app Signals panel labelled
+`lifetimePnl` as "Fleet PnL today". It now says "Lifetime PnL".
+
+### 5. Mixed-unit `pnlToday` — recorded, not removed
+
+`FleetMetrics.pnlToday` still exists and is still the arithmetic sum of live and
+paper native amounts. It is only reachable now through the pre-chain-scoping
+fallback branch (which prints it with no currency), and `collectMetrics`
+recomputes any snapshot that lacks the buckets. Removing the field outright
+would break older fixtures for no behavioural gain, so it stays as a
+documented legacy scalar.
+
+### Checks
+
+- `bun run typecheck` — 0
+- `bun test src/lib/__tests__/telegram.test.ts src/lib/__tests__/telegram-menu.test.ts`
+  — 51 pass / 0 fail (new: blocked-run separation, win split, per-chain
+  buckets, failed-row handling, native units, multi-chain rendering, solana-only
+  unit, legacy no-currency fallback)
+- `bun run check:telegram-docs` — ok
+
+### Follow-ups (brainstormed, nothing here is implemented in Round 54)
+
+1. **`lifetimePnl` is still a cross-chain sum.** `terminalStates.lifetimePnl`
+   for a SOL terminal is SOL; the fleet card adds it to BNB terminals. Chain-key
+   the state totals (or render one figure per chain) before that number is
+   quoted anywhere.
+2. **No per-side win rate.** Wins now split, but the rate is fleet-wide. A
+   `live W/L` rate would say whether live execution is actually profitable
+   rather than merely rarer.
+3. **Failed rows earn nothing and burn gas.** `failed` is a loss of 0 PnL; the
+   real cost is in `gasUsedBnb`, which is recorded but never subtracted. Net
+   PnL (notional − gas) would be the honest figure.
+4. **`amountBnb` is a misnomer** on SOL rows now that PnL is chain-scoped.
+   Renaming to `nativeAmount` is a schema/read-path change; worth doing before
+   any public API exposes it.
+5. **Blocked runs are not deduped.** Guards can log the same refused route on
+   every pass, so `blockedToday` is a count of refusals, not distinct routes.
+6. **The day window is UTC midnight**, not the operator's session window, so
+   the board's "today" can reset mid-session during a Tokyo/London handover.
+7. **The channel still attributes every post to `guest`** because no production
+   user row carries an email; the operator is never identified in the channel.
+8. **Second publisher** (`shiny-bulldog-311`) remains untouched and still
+   reclaims the webhook within ten minutes; one fleet owning the channel is an
+   operator action (pause it, rotate the token, or move our fleet).
+9. **Deployment is still blocked** by the Convex free-plan function limit
+   (`CONVEX_DEPLOY_KEY_1` dev, `CONVEX_DEPLOY_KEY_2` prod), so none of Rounds
+   51–54 is live; the webhook needs re-registering after any deploy.
+10. **Push is still 403** — `GIT_API` authenticates as a read-only `silk202`
+    identity; landing these commits needs a token with Contents: write.

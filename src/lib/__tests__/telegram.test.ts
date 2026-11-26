@@ -3,14 +3,17 @@ import {
   buildSignalMessage,
   buildTelegramPayload,
   buildTradeAlert,
+  foldDayMetrics,
   isChannelAllowed,
   isLiveTxHash,
+  nativeUnitForChain,
   mergeSessionOverrides,
   SESSION_DEFS,
   sessionStateAt,
   sessionStateAtWith,
   TELEGRAM_CHANNEL_POLICY,
   type AiScore,
+  type DayMetricsRow,
   type FleetMetrics,
   type SessionDef,
 } from "../telegram";
@@ -61,6 +64,10 @@ const METRICS: FleetMetrics = {
   paperExecutionsToday: 10,
   livePnlToday: 0.04,
   paperPnlToday: 0.0021,
+  liveWinsToday: 8,
+  paperWinsToday: 3,
+  blockedToday: 6,
+  pnlByChainToday: { bsc: { live: 0.04, paper: 0.0021 } },
   networks: { mainnet: 2, testnet: 1 },
   chains: ["bsc", "ethereum", "arbitrum", "polygon"],
 };
@@ -309,8 +316,9 @@ describe("buildSignalMessage — the session dashboard delivered to the channel"
         "",
         "🕸 Core network: BSC mainnet · 4 chains scanned (bsc, ethereum, arbitrum, polygon)",
         "  • Terminals: 3 active (live 1 · paper 2) · 2 bots running",
-        "  • Executions today: 14 (live 4 · paper 10) · wins 11 (79%)",
-        "  • Fleet PnL today: +0.0421 BNB (live +0.0400 · paper +0.0021) · opportunities: 6",
+        "  • Executions today: 14 (live 4 · paper 10) · wins 11 (79%) (live 8 · paper 3)",
+        "  • Guard-blocked today: 6 (never signed — excluded from executions and wins)",
+        "  • Fleet PnL today: +0.0421 BNB (bsc · live +0.0400 · paper +0.0021) · opportunities: 6",
         "  • Network split: 2 mainnet / 1 testnet",
         "",
         "⏭ Next change: 🇬🇧 London closes in 4h",
@@ -327,12 +335,46 @@ describe("buildSignalMessage — the session dashboard delivered to the channel"
       paperExecutionsToday: undefined,
       livePnlToday: undefined,
       paperPnlToday: undefined,
+      liveWinsToday: undefined,
+      paperWinsToday: undefined,
+      blockedToday: undefined,
+      pnlByChainToday: undefined,
     };
     const msg = buildSignalMessage(session, SCORE, legacy, "session_update");
     expect(msg.body).toContain("• Terminals: 3 active · 2 bots running");
     expect(msg.body).toContain("• Executions today: 14 · wins 11 (79%)");
-    expect(msg.body).toContain("• Fleet PnL today: +0.0421 BNB · opportunities: 6");
+    // No per-chain buckets: a mixed sum cannot honestly carry a currency.
+    expect(msg.body).toContain("• Fleet PnL today: +0.0421 · opportunities: 6");
+    expect(msg.body).not.toContain("BNB");
     expect(msg.body).not.toContain("paper");
+  });
+
+  test("per-chain PnL is never summed into one currency", () => {
+    const session = sessionStateAt(NOON_UTC);
+    const multi: FleetMetrics = {
+      ...METRICS,
+      pnlByChainToday: {
+        bsc: { live: 0.04, paper: 0.0021 },
+        solana: { live: 0, paper: 0.0575 },
+      },
+    };
+    const msg = buildSignalMessage(session, SCORE, multi, "session_update");
+    expect(msg.body).toContain("per chain in native units (never summed)");
+    expect(msg.body).toContain("– bsc: +0.0421 BNB (live +0.0400 · paper +0.0021)");
+    expect(msg.body).toContain("– solana: +0.0575 SOL (live +0.0000 · paper +0.0575)");
+    expect(msg.body).not.toContain("0.0996");
+  });
+
+  test("a solana-only day is never labelled BNB", () => {
+    const session = sessionStateAt(NOON_UTC);
+    const solOnly: FleetMetrics = {
+      ...METRICS,
+      pnlToday: 0.0575,
+      pnlByChainToday: { solana: { live: 0, paper: 0.0575 } },
+    };
+    const msg = buildSignalMessage(session, SCORE, solOnly, "session_update");
+    expect(msg.body).toContain("+0.0575 SOL (solana · live +0.0000 · paper +0.0575)");
+    expect(msg.body).not.toContain("BNB");
   });
 
   test("unknown gas renders a dash, no chains renders an honest placeholder", () => {
@@ -368,6 +410,59 @@ describe("buildSignalMessage — the session dashboard delivered to the channel"
     expect(msg.body).toContain("🌙 All market sessions closed (06:00–07:00 UTC gap)");
   });
 })
+
+describe("foldDayMetrics — the day counters the board is built from", () => {
+  const ROWS: DayMetricsRow[] = [
+    { status: "success", txHash: "0xabc", chain: "bsc", amountBnb: 0.04 },
+    { status: "success", txHash: "sim-12ms-2rpc", chain: "solana", amountBnb: 0.0575 },
+    { status: "failed", txHash: "0xdef", chain: "bsc", amountBnb: 0 },
+    { status: "blocked", chain: "bsc", amountBnb: 0 },
+    { status: "below_floor", chain: "solana", amountBnb: 0 },
+  ];
+
+  test("Blocked and below-floor attempts are blocked runs, not executions", () => {
+    const day = foldDayMetrics(ROWS);
+    expect(day.executionsToday).toBe(3);
+    expect(day.blockedToday).toBe(2);
+    expect(day.successesToday).toBe(2);
+  });
+
+  test("A blocked run is neither a win nor paper PnL", () => {
+    const day = foldDayMetrics(ROWS.filter((r) => r.status !== "success" && r.status !== "failed"));
+    expect(day.executionsToday).toBe(0);
+    expect(day.successesToday).toBe(0);
+    expect(day.liveWinsToday + day.paperWinsToday).toBe(0);
+    expect(day.pnlByChainToday).toEqual({});
+  });
+
+  test("Wins split live/paper and PnL stays on its own chain", () => {
+    const day = foldDayMetrics(ROWS);
+    expect(day.liveWinsToday).toBe(1);
+    expect(day.paperWinsToday).toBe(1);
+    expect(day.liveExecutionsToday).toBe(2);
+    expect(day.paperExecutionsToday).toBe(1);
+    expect(day.pnlByChainToday).toEqual({
+      bsc: { live: 0.04, paper: 0 },
+      solana: { live: 0, paper: 0.0575 },
+    });
+  });
+
+  test("A failed row is a loss, not a win, and earns nothing", () => {
+    const day = foldDayMetrics([
+      { status: "failed", txHash: "0xdef", chain: "bsc", amountBnb: 1 },
+    ]);
+    expect(day.executionsToday).toBe(1);
+    expect(day.successesToday).toBe(0);
+    expect(day.pnlByChainToday).toEqual({});
+  });
+
+  test("Native units are explicit and unknown chains carry none", () => {
+    expect(nativeUnitForChain("bsc")).toBe("BNB");
+    expect(nativeUnitForChain("solana")).toBe("SOL");
+    expect(nativeUnitForChain("polygon")).toBe("POL");
+    expect(nativeUnitForChain("mystery")).toBe("");
+  });
+});
 
 describe("TAEngine console — 24/7 engine board", () => {
   const NOW = new Date("2026-09-29T12:00:00Z").getTime();

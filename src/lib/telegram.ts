@@ -280,6 +280,20 @@ export interface FleetMetrics {
   paperExecutionsToday?: number;
   livePnlToday?: number;
   paperPnlToday?: number;
+  /** Today's realized wins per mode — paper wins are model outcomes. */
+  liveWinsToday?: number;
+  paperWinsToday?: number;
+  /**
+   * Guard refusals today (`blocked` + `below_floor`): attempts that never
+   * signed, broadcast or earned. They are not executions and never a loss.
+   */
+  blockedToday?: number;
+  /**
+   * Today's realized PnL per ledger chain, in that chain's own native unit
+   * (bsc → BNB, solana → SOL). The buckets are never summed: a SOL amount
+   * added to a BNB amount is not a PnL figure in any currency.
+   */
+  pnlByChainToday?: Record<string, { live: number; paper: number }>;
   networks: { mainnet: number; testnet: number };
   chains: string[];
 }
@@ -396,6 +410,117 @@ export function sessionStateAtWith(
   };
 }
 
+/** Native unit for a ledger chain key — PnL never leaves its own chain. */
+export function nativeUnitForChain(chain: string): string {
+  switch (chain.toLowerCase()) {
+    case "bsc":
+    case "bnb":
+      return "BNB";
+    case "ethereum":
+    case "arbitrum":
+      return "ETH";
+    case "polygon":
+      return "POL";
+    case "solana":
+    case "sol":
+      return "SOL";
+    default:
+      return "";
+  }
+}
+
+/** One ledger row, as much of it as the day-metrics fold reads. */
+export interface DayMetricsRow {
+  status: string;
+  ts?: number;
+  txHash?: string | null;
+  chain?: string | null;
+  amountBnb: number;
+}
+
+export interface DayMetricsSplit {
+  executionsToday: number;
+  successesToday: number;
+  blockedToday: number;
+  liveExecutionsToday: number;
+  paperExecutionsToday: number;
+  liveWinsToday: number;
+  paperWinsToday: number;
+  livePnlToday: number;
+  paperPnlToday: number;
+  pnlByChainToday: Record<string, { live: number; paper: number }>;
+}
+
+function roundPnl(n: number): number {
+  return Math.round(n * 1e6) / 1e6;
+}
+
+/**
+ * Fold today's execution rows into the board's counters.
+ *
+ * Three rules, each repairing a way the board used to overstate performance:
+ *  - `blocked` / `below_floor` rows are guard refusals: nothing was signed,
+ *    so they are counted as blocked runs and excluded from executions and
+ *    wins (they were previously folded into the "paper" side).
+ *  - live = `isLiveTxHash`; wins are split live/paper so paper model outcomes
+ *    are never presented as executed wins.
+ *  - PnL is bucketed per chain because a `solana` amount is SOL and a `bsc`
+ *    amount is BNB — the two are never added into one total.
+ */
+export function foldDayMetrics(
+  rows: DayMetricsRow[],
+  dayStart = 0,
+): DayMetricsSplit {
+  const out: DayMetricsSplit = {
+    executionsToday: 0,
+    successesToday: 0,
+    blockedToday: 0,
+    liveExecutionsToday: 0,
+    paperExecutionsToday: 0,
+    liveWinsToday: 0,
+    paperWinsToday: 0,
+    livePnlToday: 0,
+    paperPnlToday: 0,
+    pnlByChainToday: {},
+  };
+  for (const row of rows) {
+    if (row.ts !== undefined && row.ts < dayStart) continue;
+    if (row.status === "blocked" || row.status === "below_floor") {
+      out.blockedToday += 1;
+      continue;
+    }
+    const live = isLiveTxHash(row.txHash);
+    out.executionsToday += 1;
+    if (live) out.liveExecutionsToday += 1;
+    else out.paperExecutionsToday += 1;
+    if (row.status !== "success") continue;
+    out.successesToday += 1;
+    const chain = row.chain ?? "unknown";
+    const bucket = (out.pnlByChainToday[chain] ??= { live: 0, paper: 0 });
+    if (live) {
+      out.liveWinsToday += 1;
+      out.livePnlToday += row.amountBnb;
+      bucket.live += row.amountBnb;
+    } else {
+      out.paperWinsToday += 1;
+      out.paperPnlToday += row.amountBnb;
+      bucket.paper += row.amountBnb;
+    }
+  }
+  out.livePnlToday = roundPnl(out.livePnlToday);
+  out.paperPnlToday = roundPnl(out.paperPnlToday);
+  for (const bucket of Object.values(out.pnlByChainToday)) {
+    bucket.live = roundPnl(bucket.live);
+    bucket.paper = roundPnl(bucket.paper);
+  }
+  return out;
+}
+
+/** Four decimals, the board's existing PnL precision. */
+function fmtPnl(n: number): string {
+  return n.toFixed(4);
+}
+
 function fmtUsd(n: number): string {
   if (n >= 1_000_000) return `$${(n / 1_000_000).toFixed(2)}M`;
   if (n >= 1_000) return `$${(n / 1_000).toFixed(1)}K`;
@@ -438,16 +563,52 @@ export function buildSignalMessage(
   // live performance (wins == executions, PnL = paper credit).
   const liveExec = metrics.liveExecutionsToday;
   const paperExec = metrics.paperExecutionsToday;
-  const livePnl = metrics.livePnlToday;
-  const paperPnl = metrics.paperPnlToday;
+  const liveWins = metrics.liveWinsToday;
+  const paperWins = metrics.paperWinsToday;
   const execSplit =
     liveExec === undefined || paperExec === undefined
       ? ""
       : ` (live ${liveExec} · paper ${paperExec})`;
-  const pnlSplit =
-    livePnl === undefined || paperPnl === undefined
+  const winsSplit =
+    liveWins === undefined || paperWins === undefined
       ? ""
-      : ` (live +${livePnl.toFixed(4)} · paper +${paperPnl.toFixed(4)})`;
+      : ` (live ${liveWins} · paper ${paperWins})`;
+  const blockedLine =
+    metrics.blockedToday === undefined
+      ? null
+      : `  • Guard-blocked today: ${metrics.blockedToday} (never signed — excluded from executions and wins)`;
+
+  // PnL is chain-scoped: each chain total is rendered in its own native unit
+  // and never added to another chain's. A snapshot from before chain scoping
+  // carries no per-chain buckets, so it prints no currency at all rather than
+  // the old mixed sum labelled "BNB".
+  const byChain = metrics.pnlByChainToday ?? {};
+  const chainKeys = Object.keys(byChain).sort();
+  const pnlLines: string[] = [];
+  if (chainKeys.length === 0) {
+    pnlLines.push(
+      `  • Fleet PnL today: +${fmtPnl(metrics.pnlToday)} · opportunities: ${metrics.openOpportunities}`,
+    );
+  } else if (chainKeys.length === 1) {
+    const chain = chainKeys[0];
+    const v = byChain[chain];
+    const unit = nativeUnitForChain(chain);
+    pnlLines.push(
+      `  • Fleet PnL today: +${fmtPnl(v.live + v.paper)}${unit ? ` ${unit}` : ""} (${chain} · live +${fmtPnl(v.live)} · paper +${fmtPnl(v.paper)}) · opportunities: ${metrics.openOpportunities}`,
+    );
+  } else {
+    pnlLines.push(
+      `  • Fleet PnL today, per chain in native units (never summed):`,
+    );
+    for (const chain of chainKeys) {
+      const v = byChain[chain];
+      const unit = nativeUnitForChain(chain);
+      pnlLines.push(
+        `    – ${chain}: +${fmtPnl(v.live + v.paper)}${unit ? ` ${unit}` : ""} (live +${fmtPnl(v.live)} · paper +${fmtPnl(v.paper)})`,
+      );
+    }
+    pnlLines.push(`  • Opportunities: ${metrics.openOpportunities}`);
+  }
   const terminalSplit =
     metrics.paperCount === undefined
       ? ""
@@ -464,8 +625,9 @@ export function buildSignalMessage(
     ``,
     `🕸 Core network: BSC mainnet · ${chainLabel}`,
     `  • Terminals: ${metrics.activeTerminals} active${terminalSplit} · ${metrics.runningBots} bots running`,
-    `  • Executions today: ${metrics.executionsToday}${execSplit} · wins ${metrics.successesToday} (${metrics.winRate}%)`,
-    `  • Fleet PnL today: +${metrics.pnlToday.toFixed(4)} BNB${pnlSplit} · opportunities: ${metrics.openOpportunities}`,
+    `  • Executions today: ${metrics.executionsToday}${execSplit} · wins ${metrics.successesToday} (${metrics.winRate}%)${winsSplit}`,
+    ...(blockedLine ? [blockedLine] : []),
+    ...pnlLines,
     `  • Network split: ${metrics.networks.mainnet} mainnet / ${metrics.networks.testnet} testnet`,
     ``,
     `⏭ Next change: ${session.nextChangeFlag} ${session.nextChangeLabel} ${session.nextChangeKind === "open" ? "opens" : "closes"} in ${fmtDuration(session.nextChangeAt - session.now)}`,

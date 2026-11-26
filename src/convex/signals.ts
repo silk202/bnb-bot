@@ -52,7 +52,7 @@ import {
   type SessionDef,
   type SessionSnapshot,
   buildSignalMessage,
-  isLiveTxHash,
+  foldDayMetrics,
   mergeSessionOverrides,
   sessionStateAt,
   sessionStateAtWith,
@@ -242,36 +242,28 @@ async function computeFleetMetrics(ctx: QueryCtx): Promise<FleetMetrics> {
       .withIndex("by_ts", (q) => q.gte("ts", dayStart))
       .collect();
 
-    let executionsToday = 0;
-    let successesToday = 0;
-    let pnlToday = 0;
-    let onChainToday = 0;
-    // Live = a row that carries a real on-chain transaction hash. Everything
-    // else is a paper fill, and the board must say so next to the counters —
-    // paper fills are recorded `success`, so an unlabelled fleet reads 100 %.
-    // The rule is `isLiveTxHash`, NOT `Boolean(txHash)`: a `sim-` pseudo-hash
-    // is a paper trail marker and must land on the paper side of the split.
-    let liveExecutionsToday = 0;
-    let paperExecutionsToday = 0;
-    let livePnlToday = 0;
-    let paperPnlToday = 0;
-    for (const e of executions) {
-      if (e.ts < dayStart) continue;
-      executionsToday += 1;
-      const live = isLiveTxHash(e.txHash);
-      if (live) liveExecutionsToday += 1;
-      else paperExecutionsToday += 1;
-      if (e.status === "success") {
-        successesToday += 1;
-        pnlToday += e.amountBnb;
-        if (live) {
-          livePnlToday += e.amountBnb;
-          onChainToday += 1;
-        } else {
-          paperPnlToday += e.amountBnb;
-        }
-      }
-    }
+    // The fold owns the counting rules (blocked runs separated from
+    // executions, wins split live/paper, PnL bucketed per chain). Live = a
+    // real on-chain tx hash (`isLiveTxHash`, not `Boolean(txHash)` — a `sim-`
+    // pseudo-hash is paper); paper fills are recorded `success`, so an
+    // unlabelled fleet reads 100 %.
+    const day = foldDayMetrics(executions, dayStart);
+    const {
+      executionsToday,
+      successesToday,
+      liveExecutionsToday,
+      paperExecutionsToday,
+      liveWinsToday,
+      paperWinsToday,
+      livePnlToday,
+      paperPnlToday,
+      pnlByChainToday,
+      blockedToday,
+    } = day;
+    // Only a fallback for pre-chain-scoping snapshots: these amounts are in
+    // mixed native units and must never be rendered as one currency.
+    const pnlToday = Math.round((livePnlToday + paperPnlToday) * 1e6) / 1e6;
+    const onChainToday = liveWinsToday;
 
     let runningBots = 0;
     let openOpportunities = 0;
@@ -313,8 +305,12 @@ async function computeFleetMetrics(ctx: QueryCtx): Promise<FleetMetrics> {
       paperCount,
       liveExecutionsToday,
       paperExecutionsToday,
-      livePnlToday: Math.round(livePnlToday * 1e6) / 1e6,
-      paperPnlToday: Math.round(paperPnlToday * 1e6) / 1e6,
+      livePnlToday,
+      paperPnlToday,
+      liveWinsToday,
+      paperWinsToday,
+      blockedToday,
+      pnlByChainToday,
       networks,
       chains: [...chains],
     };
@@ -335,10 +331,16 @@ export const collectMetrics = internalQuery({
     ) {
       try {
         const cached = JSON.parse(row.fleetMetrics) as FleetMetrics;
-        // A snapshot written before the live/paper split existed would print a
-        // board with no mode — recompute from the real rows instead of serving
-        // the gap (the refresh cron rewrites it within 20 minutes).
-        if (cached.liveExecutionsToday === undefined) {
+        // A snapshot written before the split, the win split or per-chain PnL
+        // existed would print a board with a guessed or mixed figure —
+        // recompute from the real rows instead of serving the gap (the refresh
+        // cron rewrites it within 20 minutes).
+        if (
+          cached.liveExecutionsToday === undefined ||
+          cached.liveWinsToday === undefined ||
+          cached.blockedToday === undefined ||
+          cached.pnlByChainToday === undefined
+        ) {
           return await computeFleetMetrics(ctx);
         }
         return cached;

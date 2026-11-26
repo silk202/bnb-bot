@@ -180,11 +180,22 @@ The channel is a record, so every post states what really happened:
   segment is absent — never a placeholder and never an aggregator named as a
   lender.
 - **Mode is visible.** The session board prints the live/paper split beside the
-  terminal, execution and PnL lines (`live 1 · paper 2`, `live 4 · paper 10`,
-  `live +0.0400 · paper +0.0021`), computed from the real execution rows (live =
-  a row with a real on-chain hash; a `sim-` pseudo-hash is a paper marker, the
-  same rule the ledger fold uses). Paper fills are recorded as successes, so
-  without the split a simulated fleet reads as 100 % wins on live capital.
+  terminal, execution, win and PnL lines (`live 1 · paper 2`, `live 4 · paper
+  10`, `live 8 · paper 3`, `live +0.0400 · paper +0.0021`), computed from the
+  real execution rows (live = a row with a real on-chain hash; a `sim-`
+  pseudo-hash is a paper marker, the same rule the ledger fold uses). Paper
+  fills are recorded as successes, so without the split a simulated fleet reads
+  as 100 % wins on live capital.
+- **Guard refusals are not executions.** `blocked` and `below_floor` rows never
+  signed or broadcast, so they are counted on their own `Guard-blocked today`
+  line and excluded from executions, wins and the win rate. Before this they
+  landed on the paper side of the split and inflated it.
+- **PnL is per chain.** Each chain's realized PnL is summed in its own native
+  unit (BNB on `bsc`, SOL on `solana`, POL on `polygon`, ETH on `ethereum` /
+  `arbitrum`) and printed as its own figure; the totals are never added into
+  one currency. A chain the board cannot name keeps its amount but carries no unit,
+  and a snapshot without per-chain buckets prints no currency at all instead of
+  the old mixed sum labelled `BNB`.
 
 ## Verification
 
