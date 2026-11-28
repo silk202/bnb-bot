@@ -7,7 +7,7 @@ import { MarketNewsPanel } from "@/components/MarketNewsPanel";
 import { MyAccessPanel } from "@/components/MyAccessPanel";
 import { TerminalSessionsStrip } from "@/components/TerminalSessionsStrip";
 import { DrillStatusCard } from "@/components/DrillStatusCard";
-import { fmtSignLatency } from "@/lib/telegram";
+import { fmtSignLatency, isLiveTxHash } from "@/lib/telegram";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -108,7 +108,10 @@ const BNB_VAULT: VaultSignerCardAdapter = {
  */
 function netExecutionPnl(e: Doc<"executions">): number {
   if (e.status !== "success") return 0;
-  const gas = e.txHash ? (e.gasUsedBnb ?? 0) : 0;
+  // Only a real broadcast paid gas. A `sim-` pseudo-hash is a paper marker, so
+  // it must not be netted against a receipt it never had (same rule the ledger
+  // and the channel board use).
+  const gas = isLiveTxHash(e.txHash) ? (e.gasUsedBnb ?? 0) : 0;
   return Math.round((e.amountBnb - gas) * 1e6) / 1e6;
 }
 
@@ -401,9 +404,15 @@ export default function Overview() {
     // sweep fills it server-side (one point read per user once it is done), so
     // no page mount has to fire a maintenance mutation.
   }, [backfillExecutionMethods]);
+  // One page, one chain: a SOL fill in SOL units is never summed into a BNB
+  // total (the cards and the chart below all read this list).
+  const chainExecutions = useMemo(
+    () => (executions ?? []).filter((e) => (e.chain ?? "bsc") === chainKey),
+    [executions, chainKey],
+  );
   const series = useMemo(
-    () => buildPnlSeries(executions),
-    [executions],
+    () => buildPnlSeries(chainExecutions),
+    [chainExecutions],
   );
 
   // Cross-chain trail highlight: filter + badge driven by the persisted
@@ -423,7 +432,7 @@ export default function Overview() {
 
   // Real PnL analytics — computed from the persisted execution trail only.
   const stats = useMemo(() => {
-    const list = executions ?? [];
+    const list = chainExecutions;
     let net = 0;
     let onChain = 0;
     let paper = 0;
@@ -439,7 +448,7 @@ export default function Overview() {
       if (e.status !== "success") continue;
       const pnl = netExecutionPnl(e);
       net += pnl;
-      if (e.txHash) {
+      if (isLiveTxHash(e.txHash)) {
         onChain += pnl;
         gas += e.gasUsedBnb ?? 0;
       } else {
@@ -465,7 +474,7 @@ export default function Overview() {
       xcsPnl,
       xcsWins,
     };
-  }, [executions]);
+  }, [chainExecutions]);
 
   return (
     <div className="flex flex-col gap-6">
@@ -514,17 +523,17 @@ export default function Overview() {
         />
         <MetricCard
           label="Net PnL"
-          value={`${stats.net.toFixed(4)} ${chain.quoteSymbol}`}
+          value={`${stats.net.toFixed(4)} ${chain.nativeSymbol}`}
           sub={`${stats.attempts} recorded executions · net of lender fees + gas`}
         />
         <MetricCard
           label="On-chain PnL"
-          value={`${stats.onChain.toFixed(4)} ${chain.quoteSymbol}`}
+          value={`${stats.onChain.toFixed(4)} ${chain.nativeSymbol}`}
           sub={`${stats.gas.toFixed(4)} ${chain.nativeSymbol} real gas deducted (receipts)`}
         />
         <MetricCard
           label="Paper PnL"
-          value={`${stats.paper.toFixed(4)} ${chain.quoteSymbol}`}
+          value={`${stats.paper.toFixed(4)} ${chain.nativeSymbol}`}
           sub="net of documented lender fees"
         />
         <MetricCard
@@ -538,7 +547,7 @@ export default function Overview() {
         />
         <MetricCard
           label="Best trade"
-          value={stats.best > 0 ? `+${stats.best.toFixed(4)} ${chain.quoteSymbol}` : "—"}
+          value={stats.best > 0 ? `+${stats.best.toFixed(4)} ${chain.nativeSymbol}` : "—"}
           sub="largest single net profit"
         />
         <MetricCard
@@ -562,7 +571,7 @@ export default function Overview() {
         />
         <MetricCard
           label="Cross-chain PnL"
-          value={`${stats.xcsPnl.toFixed(4)} ${chain.quoteSymbol}`}
+          value={`${stats.xcsPnl.toFixed(4)} ${chain.nativeSymbol}`}
           sub={
             stats.xcsCount > 0
               ? `net of lender fees + gas · ${((stats.xcsWins / stats.xcsCount) * 100).toFixed(0)}% win rate`
@@ -614,7 +623,7 @@ export default function Overview() {
                       fontSize: 12,
                     }}
                     labelStyle={{ color: "var(--muted-foreground)" }}
-                    formatter={(value: number) => [`${value.toFixed(4)} ${chain.quoteSymbol}`, "PnL"]}
+                    formatter={(value: number) => [`${value.toFixed(4)} ${chain.nativeSymbol}`, "PnL"]}
                   />
                   <Area
                     type="monotone"

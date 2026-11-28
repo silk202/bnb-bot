@@ -335,6 +335,21 @@ const schema = defineSchema(
       // cannot. Optional so a doc written before it existed still validates —
       // the writer backfills it from the live rows on the next execution.
       byChain: v.optional(v.record(v.string(), v.number())),
+      // The same all-time LIVE split, itemized per chain so a card can show
+      // this chain's gross, gas, live count and wins instead of an all-chain
+      // sum under one ticker. Optional for the same reason as `byChain` — the
+      // retention sweep fills it from the live rows (never pruned).
+      byChainDetail: v.optional(
+        v.record(
+          v.string(),
+          v.object({
+            gross: v.number(),
+            gas: v.number(),
+            live: v.number(),
+            wins: v.number(),
+          }),
+        ),
+      ),
       updatedAt: v.number(),
     }).index("by_user", ["userId"]),
 

@@ -60,6 +60,12 @@ export default function Bot() {
   // be labelled with one ticker; and a chain with no live fill has no figure at
   // all, which is a dash, not a manufactured `+0.0000`.
   const chainNet = pnlSummary?.byChain?.[chainKey];
+  // The itemized all-time figures for THIS chain (gross, gas, live count,
+  // wins) and the same split over the last 24 h — the Cumulative card's own
+  // numbers. Every one of them is native to `chain`, so the card and the tile
+  // above it can never disagree again.
+  const chainDetail = pnlSummary?.byChainDetail?.[chainKey];
+  const chain24h = pnlSummary?.byChain24h?.[chainKey];
   const networkKey: NetworkKey =
     state?.network === "testnet" ? "testnet" : "mainnet";
   // The arm this page's live mode depends on, graded by the same module the
@@ -426,7 +432,11 @@ export default function Bot() {
                 label: "lifetime PnL · live net",
               },
               { icon: <Activity className="size-4" />, value: String(state?.executionsToday ?? 0), label: "trades today" },
-              { icon: <Wallet className="size-4" />, value: (state?.payoutsTotal ?? 0).toFixed(2), label: "payouts BNB" },
+              {
+                icon: <Wallet className="size-4" />,
+                value: (state?.payoutsTotal ?? 0).toFixed(2),
+                label: `payouts ${chain.nativeSymbol}`,
+              },
             ].map((s) => (
               <Card key={s.label} className="border-border/70 bg-card/40 shadow-none">
                 <CardContent className="py-4">
@@ -440,25 +450,34 @@ export default function Bot() {
             ))}
           </div>
 
-          {/* Cumulative live P&L — gross profit minus real gas burned. */}
+          {/* Cumulative live P&L for THIS chain — gross profit minus the real
+              gas its receipts recorded. All-chain sums are never printed with
+              one chain's ticker (the tile above reads the same map). */}
           <Card className="border-border/70 bg-card/40 shadow-none">
             <CardHeader className="pb-2">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <CardTitle className="flex items-center justify-between gap-2 text-sm font-semibold">
-                  <span>Cumulative P&amp;L — live executions</span>
+                  <span>
+                    Cumulative P&amp;L — live executions · {chain.nativeSymbol}
+                  </span>
                   <Badge
                     variant="outline"
                     className="text-[10px] uppercase tracking-wider text-muted-foreground"
                   >
-                    {pnlSummary?.liveCount ?? 0} live txs
+                    {chainDetail ? `${chainDetail.live} live txs` : "live txs —"}
                   </Badge>
                 </CardTitle>
-                {/* Live vs SIM share — straight from the ledger's real split. */}
-                <SimLiveDonut
-                  live={pnlSummary?.liveCount ?? 0}
-                  sim={pnlSummary?.simCount ?? 0}
-                  size={64}
-                />
+                {/* Live vs SIM share — straight from the ledger's real split.
+                    Fleet-wide on purpose: no per-chain paper figure is
+                    materialized, so the ring names its own scope instead of
+                    borrowing the chain-scoped numbers beside it. */}
+                <span title="Live vs paper across both terminals (all chains)">
+                  <SimLiveDonut
+                    live={pnlSummary?.liveCount ?? 0}
+                    sim={pnlSummary?.simCount ?? 0}
+                    size={64}
+                  />
+                </span>
               </div>
             </CardHeader>
             <CardContent>
@@ -466,13 +485,16 @@ export default function Bot() {
                 <div>
                   <div
                     className={`text-3xl font-extrabold tabular-nums ${
-                      (pnlSummary?.netPnl ?? 0) >= 0
-                        ? "text-emerald-400"
-                        : "text-red-400"
+                      chainNet === undefined
+                        ? "text-muted-foreground"
+                        : chainNet >= 0
+                          ? "text-emerald-400"
+                          : "text-red-400"
                     }`}
                   >
-                    {(pnlSummary?.netPnl ?? 0) >= 0 ? "+" : ""}
-                    {(pnlSummary?.netPnl ?? 0).toFixed(6)} {chain.nativeSymbol}
+                    {chainNet === undefined
+                      ? "—"
+                      : `${chainNet >= 0 ? "+" : "−"}${Math.abs(chainNet).toFixed(6)} ${chain.nativeSymbol}`}
                   </div>
                   <div className="mt-0.5 text-[11px] uppercase tracking-wider text-muted-foreground">
                     net = gross profit − gas burned
@@ -481,7 +503,7 @@ export default function Bot() {
                 <div className="flex gap-6">
                   <div>
                     <div className="text-sm font-bold tabular-nums text-emerald-400">
-                      +{(pnlSummary?.grossProfit ?? 0).toFixed(6)}
+                      {chainDetail ? `+${chainDetail.gross.toFixed(6)}` : "—"}
                     </div>
                     <div className="text-[11px] uppercase tracking-wider text-muted-foreground">
                       gross profit
@@ -490,7 +512,7 @@ export default function Bot() {
                   <div>
                     <div className="flex items-center gap-1 text-sm font-bold tabular-nums text-red-400">
                       <Flame className="size-3.5" />
-                      −{(pnlSummary?.gasBurned ?? 0).toFixed(6)}
+                      {chainDetail ? `−${chainDetail.gas.toFixed(6)}` : "—"}
                     </div>
                     <div className="text-[11px] uppercase tracking-wider text-muted-foreground">
                       gas burned
@@ -498,7 +520,9 @@ export default function Bot() {
                   </div>
                   <div>
                     <div className="text-sm font-bold tabular-nums text-foreground">
-                      {pnlSummary?.wins ?? 0}/{pnlSummary?.liveCount ?? 0}
+                      {chainDetail && chainDetail.live > 0
+                        ? `${chainDetail.wins}/${chainDetail.live}`
+                        : "—"}
                     </div>
                     <div className="text-[11px] uppercase tracking-wider text-muted-foreground">
                       win rate
@@ -510,7 +534,7 @@ export default function Bot() {
                       +{(pnlSummary?.simNet ?? 0).toFixed(6)}
                     </div>
                     <div className="text-[11px] uppercase tracking-wider text-muted-foreground">
-                      🧪 SIM net · {pnlSummary?.simCount ?? 0} paper
+                      🧪 SIM net · all chains · {pnlSummary?.simCount ?? 0} paper
                     </div>
                   </div>
                 </div>
@@ -520,17 +544,24 @@ export default function Bot() {
               <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-border/50 pt-2 text-[11px] text-muted-foreground">
                 <span>
                   Last 24h:{" "}
-                  <span
-                    className={`font-semibold tabular-nums ${
-                      (pnlSummary?.net24h ?? 0) >= 0
-                        ? "text-emerald-400"
-                        : "text-red-400"
-                    }`}
-                  >
-                    {(pnlSummary?.net24h ?? 0) >= 0 ? "+" : ""}
-                    {(pnlSummary?.net24h ?? 0).toFixed(6)} {chain.nativeSymbol}
-                  </span>{" "}
-                  ({pnlSummary?.wins24h ?? 0}/{pnlSummary?.live24h ?? 0} wins)
+                  {chain24h ? (
+                    <>
+                      <span
+                        className={`font-semibold tabular-nums ${
+                          chain24h.gross - chain24h.gas >= 0
+                            ? "text-emerald-400"
+                            : "text-red-400"
+                        }`}
+                      >
+                        {chain24h.gross - chain24h.gas >= 0 ? "+" : "−"}
+                        {Math.abs(chain24h.gross - chain24h.gas).toFixed(6)}{" "}
+                        {chain.nativeSymbol}
+                      </span>{" "}
+                      ({chain24h.wins}/{chain24h.live} wins)
+                    </>
+                  ) : (
+                    <span className="font-semibold text-muted-foreground">—</span>
+                  )}
                 </span>
                 <span>
                   🧪 SIM net is paper-only (never broadcast on-chain, no gas) —

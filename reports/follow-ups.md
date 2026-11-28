@@ -5474,3 +5474,121 @@ and unattended.
 4. Deploy still blocked by the Convex free-plan function limit; webhook needs
    re-registering; `shiny-bulldog-311` untouched.
 5. Push still needs a token with Contents: write.
+
+## Round 59 — the card matches its chain, the backfill has a test, review of Rounds 56–58
+
+### 1. The Cumulative P&L card now reads one chain
+
+Round 58 follow-up 1: the tile above it showed `byChain[chainKey]` while the
+card below printed the ALL-chain `netPnl` — BNB and SOL added together — under
+one chain's ticker, with gross, gas and win rate from the same mixed totals.
+
+- `pnlStats.byChainDetail` (new, optional): the same all-time LIVE fold,
+  itemized per chain — `gross`, `gas`, `live`, `wins`. It is exact for the same
+  reason `byChain` is: live rows are never pruned, so the map covers the whole
+  history.
+- `foldPnlRow` fills it on every path (cold start, `writePnlStats`, the SOL
+  purge); `bumpPnlStats` extends it only when the doc already has it — the same
+  freeze-until-backfill rule as `byChain`, so a delta-only write can never
+  understate an all-time figure; `purgeCorruptedSolPaper` subtracts the rows it
+  deletes.
+- `pnlSummary` returns `byChainDetail` and `byChain24h` (the 24 h window split
+  per chain from the same bounded read it already did).
+- `Bot.tsx`: headline, gross, gas, win rate, the live-tx badge and the 24 h line
+  all come from `byChain[chainKey]` / `byChainDetail[chainKey]` /
+  `byChain24h[chainKey]` and carry `chain.nativeSymbol`. An unknown map prints
+  `—`, never `+0`. The tile and the card now agree by construction. SIM stays
+  fleet-wide and says so; the live/paper ring named its own scope in a tooltip
+  instead of borrowing the chain-scoped numbers beside it (no per-chain paper
+  figure is materialized).
+- The "payouts BNB" tile is `payouts ${chain.nativeSymbol}` — the last
+  hard-coded ticker on the page.
+
+### 2. The retention backfill is tested
+
+- `src/convex/retention.ts`: step 9's body is `backfillPnlByChainBatch(ctx,
+  opts)` — same caps, same order, exported so a test can drive it. The sweep's
+  result is unchanged.
+- `src/convex/__tests__/retention-backfill.test.ts` runs the REGISTERED sweep
+  (`applyDailyRetention`'s handler) against an in-memory Convex-shaped database.
+  Only the storage layer is replaced — there is no deployment this test may
+  touch. The fold, the maps, `writePnlStats` and the state mirror are the real
+  code.
+- Covered: both maps filled from live rows (a revert still costs its gas, paper
+  never enters them); a 40-day paper row is deleted while its already-folded
+  totals stay counted; a doc with the net map but not the itemized map is still
+  backfilled; a filled doc costs no fold and is not rewritten; the 3-fold cap
+  drains a 5-doc backlog over consecutive sweeps and then reports 0; the state
+  scalar is re-mirrored from the map; LIVE rows are never deleted; a user with
+  no stats doc is not given one.
+
+### 3. Review of this change set (Rounds 56–59)
+
+1. **`pnlSummary.byChain` broke its own contract** — it was documented as
+   `null` for a doc that predates the map, but the value was defaulted to `{}`
+   before the return, so every legacy doc produced a "known empty" map. The
+   cards dashed anyway (missing key); the comment was the lie. Fixed: `null`
+   when the stored doc lacks the map, an exact fold on the cold-start path.
+2. **The SOL purge filled the maps but left the legacy scalar** — retention
+   skips a doc that already has both maps, so nothing would ever re-mirror
+   `terminalStates.lifetimePnl` for that doc. Fixed: the fill branch now writes
+   `sum(byChain)` to the state in the same mutation.
+3. **The Overview pages classified by `e.txHash` truthiness** — a `sim-`
+   pseudo-hash counted as on-chain PnL and got gas netted against a receipt it
+   never had. Fixed in both pages with `isLiveTxHash`, the ledger's one rule.
+4. **The BNB Overview summed every chain into one number** — `stats.net`,
+   `on-chain`, `paper`, `best`, cross-chain PnL and the cumulative chart read
+   the whole trail, so a SOL fill in SOL units landed in a BNB total. Both
+   overview pages now scope their rows to the page's chain (the SOL page already
+   did for the cards, not for the chart). The same cards labelled native
+   amounts with the wrapped quote symbol (`WBNB`, `WSOL`); they now use the
+   native symbol like every other PnL readout.
+5. **A doc counts as done only when BOTH maps exist** — otherwise retention
+   would stop at a doc that can answer net but not gross/gas/win rate, and the
+   card would dash forever.
+6. **The scan window is a real bound** — 200 docs in creation order; a doc
+   beyond it waits for the next sweep. The constant now says so instead of
+   implying the whole table drains in one pass.
+7. **Not changed, still recorded:** `resetAccount` zeroes the state scalar but
+   not `pnlStats`; `amountBnb` / `gasUsedBnb` are misnomers on SOL;
+   `botPnlSummary.simGross` is `simNet`; `pnlMessage` carries units only in its
+   section headers; `onChainToday = liveWinsToday`. Two pre-existing unused
+   imports removed (`v` in retention, `api` in terminal) so the touched files
+   lint clean.
+
+### Changes
+
+- `src/convex/schema.ts`: optional `pnlStats.byChainDetail`.
+- `src/convex/terminal.ts`: `ChainPnlDetail`, fold/merge/subtract for the
+  itemized map, delta-only `bumpPnlStats`, purge subtraction + scalar mirror,
+  `backfillUserPnlByChain` fills both maps, `pnlSummary.byChainDetail` /
+  `byChain24h` / honest `null` maps.
+- `src/convex/retention.ts`: `backfillPnlByChainBatch`, both-map condition,
+  scan-window comment.
+- `src/pages/terminal/Bot.tsx`: per-chain Cumulative card (headline, gross,
+  gas, win rate, badge, 24 h), native payouts label, scoped donut tooltip.
+- `src/pages/terminal/{Overview,SolOverview}.tsx`: `isLiveTxHash`, chain-scoped
+  stats and chart, native-unit PnL labels.
+- `src/convex/__tests__/retention-backfill.test.ts`: new.
+- `TELEGRAM.md`: itemized map, both-maps-done rule, the retention test.
+
+### Checks
+
+- `bun run typecheck` — 0
+- `bun test src/convex/__tests__/retention-backfill.test.ts src/lib/__tests__/telegram.test.ts src/lib/__tests__/telegram-menu.test.ts`
+  — 63 pass / 0 fail
+- `bun run check:telegram-docs` — ok (40 menu commands documented, 39 on /help)
+- `bunx eslint` on the touched UI/test files — 0
+- Nothing deployed; no production data touched; `shiny-bulldog-311` untouched.
+  The per-chain detail is filled by the retention sweep on the first run after a
+  deploy, so the Cumulative card reads `—` until then.
+
+### Follow-ups
+
+1. `resetAccount` still zeroes the state scalar but not `pnlStats`.
+2. Rename `amountBnb` / `gasUsedBnb` to native-neutral names.
+3. `botPnlSummary.simGross` is `simNet`; the field name is wrong, no readers
+   break if it is renamed later.
+4. Deploy still blocked by the Convex free-plan function limit; the webhook
+   needs re-registering; `shiny-bulldog-311` untouched.
+5. Push still needs a token with Contents: write.

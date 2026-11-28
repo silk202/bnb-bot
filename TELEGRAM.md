@@ -214,12 +214,19 @@ The channel is a record, so every post states what really happened:
   prunes paper only), so that map covers the whole history and separates
   `bsc`/`ethereum`/`arbitrum`/`polygon` from `solana` — an EVM total no longer
   has to be guessed into a chain. A doc written before the map existed is
-  filled by the `daily-retention` sweep (oldest doc first, a few users per run,
+  filled by the `daily-retention` sweep (creation order, a few users per run,
   idempotent — one point read per user once it is done) and by the SOL ledger
   purge (which already has every row in memory) — never by an execution write
   and never by a page mount: the hot path does not pay for a full-history scan,
   and the scalar is left as it is rather than incremented twice. Until then the
   doc's Solana / EVM split is printed as `evm (aggregate)`.
+
+  The same fold writes an ITEMIZED per-chain map (`byChainDetail`: gross, gas,
+  live count, wins), so a terminal card can print one chain's whole arithmetic
+  instead of an all-chain gross/gas/win-rate under one ticker. A doc is only
+  done when both maps exist; until then the card prints `—` and the sweep fills
+  it within ten minutes. The 24 h window is split per chain from the same
+  bounded read, so a chain's last-day line is that chain's own figure.
 
   The state's `terminalStates.lifetimePnl` is a mirror of the same live,
   net-of-gas total; it is one scalar across chains, so it is never printed as a
@@ -232,6 +239,12 @@ The channel is a record, so every post states what really happened:
 
 ## Verification
 
+- `bun test src/convex/__tests__/retention-backfill.test.ts` — the retention
+  sweep's own body, over an in-memory Convex-shaped db: both per-chain maps are
+  filled from live rows while pruned paper totals stay counted, a doc that has
+  the net map but not the itemized one is still backfilled, a filled doc costs
+  no fold, the three-fold cap drains a backlog over consecutive sweeps, the
+  state scalar is re-mirrored from the map, and live rows are never deleted.
 - `bun test src/lib/__tests__/telegram-menu.test.ts` — every emitted callback
   resolves to a handled kind, every `/help` command parses, unknown payloads
   still answer, and the `setMyCommands` menu cannot drift from the dispatcher:

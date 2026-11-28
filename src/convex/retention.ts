@@ -37,8 +37,7 @@
  * carries a balance, a trade, an identity or a report is ever selected here.
  */
 
-import { v } from "convex/values";
-import { internalMutation } from "./_generated/server";
+import { internalMutation, type MutationCtx } from "./_generated/server";
 import { backfillUserPnlByChain, foldAllPnlRows, writePnlStats } from "./terminal";
 
 const DAY_MS = 86_400_000;
@@ -66,12 +65,40 @@ const MAX_BUCKET_DELETES = 200;
 const MAX_TTS_DELETES = 150;
 const MAX_COPIER_DELETES = 400;
 const MAX_TRACKED_MESSAGE_DELETES = 400;
-// Per-chain lifetime backfill — a stats doc that predates the map needs one
-// full-history fold, so only a few users per run pay for it. The scan is
-// ordered oldest-first and filled docs are skipped for free, so a backlog
-// drains over consecutive sweeps (144 runs/day) without a burst of reads.
+// Per-chain lifetime backfill — a stats doc that predates a map needs one
+// full-history fold, so only a few users per run pay for it. The scan walks
+// the table in creation order and filled docs are skipped for free, so a
+// backlog drains over consecutive sweeps (144 runs/day) without a burst of
+// reads. The scan window bounds the work per run: a doc beyond it waits for
+// the next sweep rather than turning one cron tick into a full-table read.
 const MAX_PNL_BACKFILL_SCAN = 200;
 const MAX_PNL_BACKFILL = 3;
+
+/**
+ * Fill the per-chain lifetime maps for a bounded batch of `pnlStats` docs —
+ * step 9 of the sweep, exported so it can be driven in a test without a
+ * deployment. Returns how many docs needed a fold and how many were scanned.
+ *
+ * A doc is done only when BOTH maps exist: the net map alone cannot answer a
+ * card's gross / gas / win-rate question, and a delta-only write would
+ * understate the all-time figures, so the fold is the only exact fill.
+ */
+export async function backfillPnlByChainBatch(
+  ctx: MutationCtx,
+  opts: { maxScan?: number; maxBackfill?: number } = {},
+): Promise<{ backfilled: number; scanned: number }> {
+  const maxScan = opts.maxScan ?? MAX_PNL_BACKFILL_SCAN;
+  const maxBackfill = opts.maxBackfill ?? MAX_PNL_BACKFILL;
+  const statsRows = await ctx.db.query("pnlStats").take(maxScan);
+  let backfilled = 0;
+  for (const row of statsRows) {
+    if (backfilled >= maxBackfill) break;
+    if (row.byChain !== undefined && row.byChainDetail !== undefined) continue;
+    const res = await backfillUserPnlByChain(ctx, row.userId);
+    if (res.backfilled) backfilled += 1;
+  }
+  return { backfilled, scanned: statsRows.length };
+}
 
 export const applyDailyRetention = internalMutation({
   args: {},
@@ -194,32 +221,31 @@ export const applyDailyRetention = internalMutation({
       .take(MAX_TRACKED_MESSAGE_DELETES);
     for (const m of staleTracked) await ctx.db.delete(m._id);
 
-    // ── 9) Per-chain lifetime map — filled once, by the sweep that prunes ──
-    // A `pnlStats` doc written before `byChain` existed has no exact per-chain
+    // ── 9) Per-chain lifetime maps — filled once, by the sweep that prunes ──
+    // A `pnlStats` doc written before the maps existed has no exact per-chain
     // lifetime figure, so every board has to fall back to a cross-chain scalar.
-    // The map is folded from LIVE rows only (paper is what this sweep deletes),
-    // so retention is the right place to fill it: no user action, no
-    // UI-triggered mutation, and one point read per doc on every later run.
-    const statsRows = await ctx.db.query("pnlStats").take(MAX_PNL_BACKFILL_SCAN);
-    let pnlBackfilled = 0;
-    for (const row of statsRows) {
-      if (pnlBackfilled >= MAX_PNL_BACKFILL) break;
-      if (row.byChain !== undefined) continue;
-      const res = await backfillUserPnlByChain(ctx, row.userId);
-      if (res.backfilled) pnlBackfilled += 1;
-    }
+    // The maps are folded from LIVE rows only (paper is what this sweep
+    // deletes), so retention is the right place to fill them: no user action,
+    // no UI-triggered mutation, and one point read per doc on every later run.
+    const pnlSweep = await backfillPnlByChainBatch(ctx);
 
     return {
       notifications: oldNotifs.length,
       executionsPaper: execsDeleted,
-      pnlByChainBackfilled: pnlBackfilled,
+      pnlByChainBackfilled: pnlSweep.backfilled,
       telegramSignals: oldSignals.length,
       operatorCodes: codesDeleted,
       rateLimits: bucketsDeleted,
       ttsCache: ttsDeleted,
       copierSignals: staleCopier.length,
       telegramBotMessages: staleTracked.length,
-      scanned: { expiredExecutions: expired.length, codes: codes.length, buckets: buckets.length, tts: ttsAll.length, pnlStats: statsRows.length },
+      scanned: {
+        expiredExecutions: expired.length,
+        codes: codes.length,
+        buckets: buckets.length,
+        tts: ttsAll.length,
+        pnlStats: pnlSweep.scanned,
+      },
     };
   },
 });

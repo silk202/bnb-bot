@@ -11,7 +11,7 @@ import { TradeNotificationPanel } from "@/components/TradeNotificationPanel";
 import { HoneyPotGuard } from "@/components/HoneyPotGuard";
 import { TerminalSessionsStrip } from "@/components/TerminalSessionsStrip";
 import { DrillStatusCard } from "@/components/DrillStatusCard";
-import { fmtSignLatency } from "@/lib/telegram";
+import { fmtSignLatency, isLiveTxHash } from "@/lib/telegram";
 import { MarketNewsPanel } from "@/components/MarketNewsPanel";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -49,7 +49,6 @@ import {
 import type { Doc } from "@/convex/_generated/dataModel";
 
 const NATIVE = "SOL";
-const QUOTE = "WSOL";
 
 /** Real vault seam behind the Overview's Vault dashboard card — the same
  *  `solana-vault` memory + blob the Wallets page manages (nothing simulated). */
@@ -100,7 +99,8 @@ function useSolPrice() {
 /** Net PnL of a SOL execution (profit minus real gas for on-chain rows). */
 function netExecutionPnl(e: Doc<"executions">): number {
   if (e.status !== "success") return 0;
-  const gas = e.txHash ? (e.gasUsedBnb ?? 0) : 0;
+  // Only a real broadcast paid gas — a `sim-` pseudo-hash is a paper marker.
+  const gas = isLiveTxHash(e.txHash) ? (e.gasUsedBnb ?? 0) : 0;
   return Math.round((e.amountBnb - gas) * 1e6) / 1e6;
 }
 
@@ -332,16 +332,22 @@ export default function SolOverview() {
   const access = useQuery(api.gate.myAccess);
   const isSubscriber = access !== undefined && access !== null;
   const price = useSolPrice();
-  const series = useMemo(
-    () => buildPnlSeries(executions),
+  // SOL rows only — the cards below are scoped the same way, so the chart and
+  // the totals can never disagree about which ledger they describe.
+  const solExecutions = useMemo(
+    () => (executions ?? []).filter((e) => (e.chain ?? "solana") === "solana"),
     [executions],
+  );
+  const series = useMemo(
+    () => buildPnlSeries(solExecutions),
+    [solExecutions],
   );
   const latest = useMemo(() => (executions ?? []).slice(0, 6), [executions]);
 
   // Real PnL analytics — computed from the persisted execution trail only,
   // scoped to SOL-terminal rows (chain === "solana").
   const stats = useMemo(() => {
-    const list = (executions ?? []).filter((e) => (e.chain ?? "solana") === "solana");
+    const list = solExecutions;
     let net = 0;
     let onChain = 0;
     let paper = 0;
@@ -352,7 +358,7 @@ export default function SolOverview() {
       if (e.status !== "success") continue;
       const pnl = netExecutionPnl(e);
       net += pnl;
-      if (e.txHash) {
+      if (isLiveTxHash(e.txHash)) {
         onChain += pnl;
         gas += e.gasUsedBnb ?? 0;
       } else {
@@ -370,7 +376,7 @@ export default function SolOverview() {
       attempts: list.length,
       best,
     };
-  }, [executions]);
+  }, [solExecutions]);
 
   return (
     <div className="flex flex-col gap-6">
@@ -416,17 +422,17 @@ export default function SolOverview() {
         />
         <MetricCard
           label="Net PnL"
-          value={`${stats.net.toFixed(4)} ${QUOTE}`}
+          value={`${stats.net.toFixed(4)} ${NATIVE}`}
           sub={`${stats.attempts} recorded executions · net of lender fees + gas`}
         />
         <MetricCard
           label="On-chain PnL"
-          value={`${stats.onChain.toFixed(4)} ${QUOTE}`}
+          value={`${stats.onChain.toFixed(4)} ${NATIVE}`}
           sub={`${stats.gas.toFixed(4)} ${NATIVE} real gas deducted (receipts)`}
         />
         <MetricCard
           label="Paper PnL"
-          value={`${stats.paper.toFixed(4)} ${QUOTE}`}
+          value={`${stats.paper.toFixed(4)} ${NATIVE}`}
           sub="net of documented lender fees"
         />
         <MetricCard
@@ -440,7 +446,7 @@ export default function SolOverview() {
         />
         <MetricCard
           label="Best trade"
-          value={stats.best > 0 ? `+${stats.best.toFixed(4)} ${QUOTE}` : "—"}
+          value={stats.best > 0 ? `+${stats.best.toFixed(4)} ${NATIVE}` : "—"}
           sub="largest single net profit"
         />
         <MetricCard
@@ -498,7 +504,7 @@ export default function SolOverview() {
                       fontSize: 12,
                     }}
                     labelStyle={{ color: "var(--muted-foreground)" }}
-                    formatter={(value: number) => [`${value.toFixed(4)} ${QUOTE}`, "PnL"]}
+                    formatter={(value: number) => [`${value.toFixed(4)} ${NATIVE}`, "PnL"]}
                   />
                   <Area
                     type="monotone"

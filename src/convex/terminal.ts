@@ -3,7 +3,7 @@ import { httpAction } from "./_generated/server";
 import { classifyExecutionMethod } from "../lib/execution-method";
 import { gateSolRailWrite } from "./rail_gate";
 import { type Doc, type Id } from "./_generated/dataModel";
-import { api, internal } from "./_generated/api";
+import { internal } from "./_generated/api";
 import { getCurrentUser } from "./users";
 import { mutation, query, internalMutation, internalQuery, internalAction, type ActionCtx, type MutationCtx, type QueryCtx } from "./_generated/server";
 import { fetchMarketSnapshot } from "../lib/flashbolt";
@@ -939,7 +939,11 @@ export const botPnlSummary = internalQuery({
     // branch here counted it as LIVE).
     const storedStats = await readPnlStats(ctx, state.userId);
     const stats: PnlTotals = storedStats
-      ? { ...storedStats, byChain: storedStats.byChain ?? {} }
+      ? {
+          ...storedStats,
+          byChain: storedStats.byChain ?? {},
+          byChainDetail: storedStats.byChainDetail ?? {},
+        }
       : foldAllPnlRows(
           await ctx.db
             .query("executions")
@@ -1026,6 +1030,21 @@ type PnlTotals = {
    * the EVM total is separated into bsc/ethereum/arbitrum/polygon.
    */
   byChain: Record<string, number>;
+  /**
+   * The same split ITEMIZED per chain — gross profit, gas burned, live count
+   * and wins — so a card can show ONE chain's arithmetic. `byChain` alone
+   * carries net only, which forced every panel to borrow the all-chain
+   * gross/gas/win-rate and label the result with one chain's ticker.
+   */
+  byChainDetail: Record<string, ChainPnlDetail>;
+};
+
+/** One chain's all-time LIVE totals — every amount in that chain's unit. */
+type ChainPnlDetail = {
+  gross: number;
+  gas: number;
+  live: number;
+  wins: number;
 };
 
 /** The subset of an executions row the totals math needs. */
@@ -1051,6 +1070,7 @@ function emptyPnlTotals(): PnlTotals {
     simWins: 0,
     simNet: 0,
     byChain: {},
+    byChainDetail: {},
   };
 }
 
@@ -1074,6 +1094,42 @@ function subtractChainMaps(
   const out: Record<string, number> = { ...a };
   for (const [chain, value] of Object.entries(b)) {
     out[chain] = (out[chain] ?? 0) - value;
+  }
+  return out;
+}
+
+/** Merge two per-chain detail maps field by field. */
+function addChainDetails(
+  a: Record<string, ChainPnlDetail>,
+  b: Record<string, ChainPnlDetail>,
+): Record<string, ChainPnlDetail> {
+  const out: Record<string, ChainPnlDetail> = { ...a };
+  for (const [chain, d] of Object.entries(b)) {
+    const base = out[chain] ?? { gross: 0, gas: 0, live: 0, wins: 0 };
+    out[chain] = {
+      gross: base.gross + d.gross,
+      gas: base.gas + d.gas,
+      live: base.live + d.live,
+      wins: base.wins + d.wins,
+    };
+  }
+  return out;
+}
+
+/** A per-chain detail map subtracted field by field (purge reversals). */
+function subtractChainDetails(
+  a: Record<string, ChainPnlDetail>,
+  b: Record<string, ChainPnlDetail>,
+): Record<string, ChainPnlDetail> {
+  const out: Record<string, ChainPnlDetail> = { ...a };
+  for (const [chain, d] of Object.entries(b)) {
+    const base = out[chain] ?? { gross: 0, gas: 0, live: 0, wins: 0 };
+    out[chain] = {
+      gross: base.gross - d.gross,
+      gas: base.gas - d.gas,
+      live: base.live - d.live,
+      wins: base.wins - d.wins,
+    };
   }
   return out;
 }
@@ -1113,6 +1169,13 @@ function foldPnlRow(t: PnlTotals, r: PnlRowLike): void {
   t.gasBurned += gas;
   const chain = r.chain ?? "bsc";
   t.byChain[chain] = (t.byChain[chain] ?? 0) + profit - gas;
+  const detail = t.byChainDetail[chain] ?? { gross: 0, gas: 0, live: 0, wins: 0 };
+  t.byChainDetail[chain] = {
+    gross: detail.gross + profit,
+    gas: detail.gas + gas,
+    live: detail.live + 1,
+    wins: detail.wins + (r.status === "success" ? 1 : 0),
+  };
   if (chain === "solana") {
     t.solLiveCount += 1;
     if (r.status === "success") t.solWins += 1;
@@ -1194,6 +1257,12 @@ async function bumpPnlStats(
   const chainPatch = existing.byChain
     ? { byChain: addChainMaps(existing.byChain, delta.byChain) }
     : {};
+  // The itemized map follows the same rule, per map: a doc that has it gets
+  // the delta, a doc that predates it is left for the retention backfill (a
+  // delta-only write would understate every all-time figure on the card).
+  const detailPatch = existing.byChainDetail
+    ? { byChainDetail: addChainDetails(existing.byChainDetail, delta.byChainDetail) }
+    : {};
   await ctx.db.patch(existing._id, {
     liveCount: existing.liveCount + delta.liveCount,
     wins: existing.wins + delta.wins,
@@ -1207,6 +1276,7 @@ async function bumpPnlStats(
     simWins: existing.simWins + delta.simWins,
     simNet: existing.simNet + delta.simNet,
     ...chainPatch,
+    ...detailPatch,
     updatedAt: Date.now(),
   });
 }
@@ -1306,6 +1376,9 @@ export const pnlSummary = query({
       // Null until the retention sweep has filled the map: a per-chain figure
       // that is not known yet must read as unknown, not as zero.
       byChain: null as Record<string, number> | null,
+      byChainDetail: null as Record<string, ChainPnlDetail> | null,
+      // Exact for whatever window was read — empty when no live fill landed.
+      byChain24h: {} as Record<string, ChainPnlDetail>,
     };
     const user = await getCurrentUser(ctx);
     if (!user) return empty;
@@ -1318,13 +1391,25 @@ export const pnlSummary = query({
     // entire executions table (16k+ rows ≈ 6 MB) on every execution write.
     const storedStats = await readPnlStats(ctx, user._id);
     const stats: PnlTotals = storedStats
-      ? { ...storedStats, byChain: storedStats.byChain ?? {} }
+      ? {
+          ...storedStats,
+          byChain: storedStats.byChain ?? {},
+          byChainDetail: storedStats.byChainDetail ?? {},
+        }
       : foldAllPnlRows(
           await ctx.db
             .query("executions")
             .withIndex("by_user", (q) => q.eq("userId", user._id))
             .collect(),
         );
+    // The maps BEFORE the `{}` defaults above: a doc that predates a map has
+    // an UNKNOWN figure (null), which is not the same fact as a known empty
+    // map, and the cards must be able to tell them apart. A cold-start fold
+    // has just read every row, so there the map is exact.
+    const lifetimeByChain = storedStats ? (storedStats.byChain ?? null) : stats.byChain;
+    const lifetimeDetail = storedStats
+      ? (storedStats.byChainDetail ?? null)
+      : stats.byChainDetail;
     // 24-HOUR figures — bounded by_user_ts range over just the last day's
     // rows (never the whole history). SIM rows carry nothing on-chain and
     // are excluded here exactly as before; the Solana split keeps SOL gas
@@ -1341,6 +1426,9 @@ export const pnlSummary = query({
     let solWins24h = 0;
     let solGross24h = 0;
     let solGas24h = 0;
+    // The same window split per chain, so a per-chain card's 24h line is that
+    // chain's own arithmetic in its own unit — never a cross-chain sum.
+    const byChain24h: Record<string, ChainPnlDetail> = {};
     for (const r of recent) {
       if (!r.txHash || r.txHash.startsWith("sim-")) continue; // nothing on-chain
       const gas = r.gasUsedBnb ?? 0;
@@ -1349,7 +1437,20 @@ export const pnlSummary = query({
       if (r.status === "success") wins24h += 1;
       gross24h += profit;
       gas24h += gas;
-      if ((r.chain ?? "bsc") === "solana") {
+      const windowChain = r.chain ?? "bsc";
+      const windowDetail = byChain24h[windowChain] ?? {
+        gross: 0,
+        gas: 0,
+        live: 0,
+        wins: 0,
+      };
+      byChain24h[windowChain] = {
+        gross: windowDetail.gross + profit,
+        gas: windowDetail.gas + gas,
+        live: windowDetail.live + 1,
+        wins: windowDetail.wins + (r.status === "success" ? 1 : 0),
+      };
+      if (windowChain === "solana") {
         solLive24h += 1;
         if (r.status === "success") solWins24h += 1;
         solGross24h += profit;
@@ -1376,10 +1477,12 @@ export const pnlSummary = query({
       simCount: stats.simCount,
       simWins: stats.simWins,
       simNet: round6(stats.simNet),
-      // Per-chain, net-of-gas lifetime map (live only). Same point read as the
-      // totals above; `null` means the doc predates the map and the retention
-      // sweep has not filled it yet, so no card may print a chain figure.
-      byChain: stats.byChain ?? null,
+      // Per-chain lifetime figures (live only). Same point read as the totals
+      // above; `null` means the doc predates the map and the retention sweep
+      // has not filled it yet, so no card may print a chain figure.
+      byChain: lifetimeByChain,
+      byChainDetail: lifetimeDetail,
+      byChain24h,
     };
   },
 });
@@ -2904,7 +3007,14 @@ export const purgeCorruptedSolPaper = mutation({
     // `backfillPnlByChain`, without its extra scan.
     let lifetimeByChain: Record<string, number> | null = null;
     if (statsRow) {
-      const baseByChain = statsRow.byChain ?? foldAllPnlRows(rows).byChain;
+      // One full fold covers whichever maps this doc predates — a doc missing
+      // only the itemized map must not pay for a second scan.
+      const fullFold =
+        statsRow.byChain === undefined || statsRow.byChainDetail === undefined
+          ? foldAllPnlRows(rows)
+          : null;
+      const baseByChain = statsRow.byChain ?? fullFold!.byChain;
+      const baseDetail = statsRow.byChainDetail ?? fullFold!.byChainDetail;
       if (removed > 0) {
         const delta = foldAllPnlRows(
           rows.filter((r) => deletedIds.has(r._id)),
@@ -2925,14 +3035,28 @@ export const purgeCorruptedSolPaper = mutation({
           simWins: statsRow.simWins - delta.simWins,
           simNet: statsRow.simNet - delta.simNet,
           byChain: lifetimeByChain,
+          byChainDetail: subtractChainDetails(baseDetail, delta.byChainDetail),
           updatedAt: Date.now(),
         });
-      } else if (statsRow.byChain === undefined) {
+      } else if (
+        statsRow.byChain === undefined ||
+        statsRow.byChainDetail === undefined
+      ) {
         lifetimeByChain = baseByChain;
         await ctx.db.patch(statsRow._id, {
           byChain: lifetimeByChain,
+          byChainDetail: baseDetail,
           updatedAt: Date.now(),
         });
+        // A filled map is authoritative for the state scalar, and retention
+        // skips a doc that already has it — so this is the only point that can
+        // re-mirror the value. Without it the scalar would stay on the legacy
+        // paper-inclusive base forever.
+        if (state) {
+          await ctx.db.patch(state._id, {
+            lifetimePnl: sumChainTotals(lifetimeByChain),
+          });
+        }
       } else {
         lifetimeByChain = baseByChain;
       }
@@ -3010,7 +3134,9 @@ export async function backfillUserPnlByChain(
   userId: Id<"users">,
 ): Promise<{ backfilled: boolean; chains: number; liveRows: number }> {
   const existing = await readPnlStats(ctx, userId);
-  if (existing?.byChain) {
+  // Both maps, together: a doc that carries the net map but predates the
+  // itemized one still has no per-chain gross/gas/win-rate, so it is not done.
+  if (existing?.byChain && existing.byChainDetail) {
     return {
       backfilled: false,
       chains: Object.keys(existing.byChain).length,
@@ -3026,6 +3152,7 @@ export async function backfillUserPnlByChain(
   if (existing) {
     await ctx.db.patch(existing._id, {
       byChain,
+      byChainDetail: totals.byChainDetail,
       updatedAt: Date.now(),
     });
   } else {
