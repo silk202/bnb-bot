@@ -119,7 +119,12 @@ class FakeDb {
   async patch(id: string, patch: Record<string, unknown>): Promise<void> {
     const doc = await this.get(id);
     if (!doc) throw new Error(`patch: no document ${id}`);
-    Object.assign(doc, patch);
+    // Convex deletes an optional field patched to `undefined`; `Object.assign`
+    // would leave the key behind — exactly the state a strip must not produce.
+    for (const [key, value] of Object.entries(patch)) {
+      if (value === undefined) delete doc[key];
+      else doc[key] = value;
+    }
   }
 
   async insert(table: string, doc: Record<string, unknown>): Promise<string> {
@@ -142,6 +147,7 @@ class FakeDb {
 type SweepResult = {
   executionsPaper: number;
   pnlByChainBackfilled: number;
+  pnlByChainLegacyStripped: number;
   scanned: { pnlStats: number };
 };
 
@@ -229,10 +235,11 @@ describe("retention — per-chain lifetime backfill", () => {
     expect(hashes).toEqual(["0xaaa", "0xbbb", "5solsig"]);
   });
 
-  test("a doc that already has the map costs no fold and is left untouched", async () => {
+  test("a doc that already has the map costs no fold, and its dead net map is stripped once", async () => {
     const filled = {
       ...legacyStats("users:1"),
       byChainDetail: { bsc: { gross: 1, gas: 0.03, live: 2, wins: 1 } },
+      byChain: { bsc: 0.97 },
     };
     const ctx = makeCtx({
       terminalStates: [{ userId: "users:1", lifetimePnl: 0.97 }],
@@ -243,12 +250,22 @@ describe("retention — per-chain lifetime backfill", () => {
     const result = await runSweep(ctx);
 
     expect(result.pnlByChainBackfilled).toBe(0);
+    expect(result.pnlByChainLegacyStripped).toBe(1);
     expect(result.scanned.pnlStats).toBe(1);
     const stats = ctx.db.rows("pnlStats")[0];
     expect(stats.byChainDetail).toEqual({
       bsc: { gross: 1, gas: 0.03, live: 2, wins: 1 },
     });
+    // The legacy net map is gone from the DOCUMENT, not merely ignored.
+    expect(stats.byChain).toBeUndefined();
+    // A strip is not a recompute: the totals did not change, so the doc keeps
+    // the stamp of the write that produced them.
     expect(stats.updatedAt).toBe(filled.updatedAt);
+
+    // Idempotent — a stripped doc is never rewritten again.
+    const again = await runSweep(ctx);
+    expect(again.pnlByChainLegacyStripped).toBe(0);
+    expect(again.pnlByChainBackfilled).toBe(0);
   });
 
   test("a doc that only carries the legacy net map is still backfilled", async () => {
@@ -266,9 +283,10 @@ describe("retention — per-chain lifetime backfill", () => {
       bsc: { gross: 1, gas: 0.03, live: 2, wins: 1 },
       solana: { gross: 0.4, gas: 0.001, live: 1, wins: 1 },
     });
-    // The legacy net map is left exactly where it was: nothing writes or reads
-    // it any more, so it can never disagree with the map that is the truth.
-    expect(stats.byChain).toEqual({ bsc: 0.97 });
+    // The same pass strips it: `byChain` is dead data, and the validator entry
+    // that still declares it can only be deleted once no document carries it.
+    expect(stats.byChain).toBeUndefined();
+    expect(result.pnlByChainLegacyStripped).toBe(1);
   });
 
   test("the cap is honoured and a backlog drains over consecutive sweeps", async () => {

@@ -935,7 +935,7 @@ export const botPnlSummary = internalQuery({
       live24h: 0, wins24h: 0, net24h: 0,
       solLiveCount: 0, solWins: 0, solGrossProfit: 0, solGasBurned: 0, solNetPnl: 0,
       solLive24h: 0, solWins24h: 0, solNet24h: 0,
-      simCount: 0, simWins: 0, simGross: 0, simCredited: 0, simNet: 0,
+      simCount: 0, simWins: 0, simNet: 0,
     };
     if (!state) return empty;
     const dayAgo = Date.now() - 24 * 60 * 60 * 1000;
@@ -1003,8 +1003,10 @@ export const botPnlSummary = internalQuery({
       solNet24h: round6(solGross24h - solGas24h),
       simCount: stats.simCount,
       simWins: stats.simWins,
-      simGross: round6(stats.simNet),
-      simCredited: round6(stats.simNet),
+      // ONE paper total. A paper fill records its credit in `amountBnb` and
+      // pays no receipt gas, so "gross", "credited" and "net" were the same
+      // number under three names and a reader could not tell which was real.
+      // Paper PnL is a credit: it is the net, and it is labelled as paper.
       simNet: round6(stats.simNet),
     };
   },
@@ -1211,7 +1213,13 @@ async function writePnlStats(
   for (const extra of rows.slice(1)) await ctx.db.delete(extra._id);
   const existing = rows[0];
   if (existing) {
-    await ctx.db.patch(existing._id, { ...totals, updatedAt: Date.now() });
+    // A full rewrite is the cheapest place to drop the dead net map: the doc is
+    // written anyway, so no extra read or write is spent on the strip.
+    await ctx.db.patch(existing._id, {
+      ...totals,
+      byChain: undefined,
+      updatedAt: Date.now(),
+    });
   } else {
     await ctx.db.insert("pnlStats", { userId, ...totals, updatedAt: Date.now() });
   }
@@ -1261,6 +1269,11 @@ async function bumpPnlStats(
     simWins: existing.simWins + delta.simWins,
     simNet: existing.simNet + delta.simNet,
     ...detailPatch,
+    // Strip the LEGACY net map from a doc an older build wrote. `undefined`
+    // removes the field (Convex deletes an optional field patched to
+    // undefined); the validator still declares it so this patch stays valid
+    // while stored docs carry it. See `sweepPnlByChainBatch` (retention.ts).
+    byChain: undefined,
     updatedAt: Date.now(),
   });
 }
@@ -3022,12 +3035,14 @@ export const purgeCorruptedSolPaper = mutation({
           simWins: statsRow.simWins - delta.simWins,
           simNet: statsRow.simNet - delta.simNet,
           byChainDetail: lifetimeDetail,
+          byChain: undefined,
           updatedAt: Date.now(),
         });
       } else if (statsRow.byChainDetail === undefined) {
         lifetimeDetail = baseDetail;
         await ctx.db.patch(statsRow._id, {
           byChainDetail: lifetimeDetail,
+          byChain: undefined,
           updatedAt: Date.now(),
         });
         // A filled map is authoritative for the state scalar, and retention
@@ -3107,7 +3122,8 @@ export const backfillExecutionMethods = mutation({
  * for that (nor write a partial map that would understate the total). Live rows
  * are never pruned — the retention sweep deletes paper only — so the result is
  * exact, and the call is idempotent: a doc that already carries the map costs
- * one point read.
+ * one point read. The same write strips the LEGACY net map (`byChain`) a
+ * pre-collapse build left behind, because a doc is being patched anyway.
  *
  * Driven by the `daily-retention` sweep (retention.ts), so a doc that predates
  * the map is filled without any user action.
@@ -3135,6 +3151,7 @@ export async function backfillUserPnlByChain(
   if (existing) {
     await ctx.db.patch(existing._id, {
       byChainDetail: totals.byChainDetail,
+      byChain: undefined,
       updatedAt: Date.now(),
     });
   } else {

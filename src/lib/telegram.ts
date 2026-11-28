@@ -263,6 +263,10 @@ export interface FleetMetrics {
   successesToday: number;
   winRate: number;
   pnlToday: number;
+  /**
+   * Today's LIVE on-chain executions — success and reverted rows alike, since
+   * both broadcast. Not a win count: `liveWinsToday` is that figure.
+   */
   onChainToday: number;
   lifetimePnl: number;
   payoutsTotal: number;
@@ -730,8 +734,11 @@ export function buildSignalMessage(
   };
   const pnlLines: string[] = [];
   if (chainKeys.length === 0) {
+    // No bucket means no live fill, no paper fill and no gas today — there is
+    // no PnL to print, and the mixed-unit `pnlToday` scalar must not be dressed
+    // up as one.
     pnlLines.push(
-      `  • Fleet PnL today: +${fmtPnl(metrics.pnlToday)} · opportunities: ${metrics.openOpportunities}`,
+      `  • Fleet PnL today: no fills recorded · opportunities: ${metrics.openOpportunities}`,
     );
   } else if (chainKeys.length === 1) {
     const chain = chainKeys[0];

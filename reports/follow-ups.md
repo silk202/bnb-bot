@@ -5697,3 +5697,142 @@ flaws".
 4. Deploy still blocked by the Convex free-plan function limit; the webhook
    needs re-registering after a deploy.
 5. Push still needs a token with Contents: write.
+
+## Round 61 — the last metric lies, and the legacy map strips itself
+
+Request: "fix metric flaws, strip legacy seamlessly".
+
+### What changed
+
+1. **`onChainToday` counted wins, not executions.** `signals.ts` assigned
+   `onChainToday = liveWinsToday`: a field named for on-chain executions held
+   today's LIVE WINS. Nothing renders it yet, so the fix is the value itself —
+   `liveExecutionsToday`, which counts every live row that broadcast (a revert
+   reached the chain and paid gas, so it is an execution too). The type in
+   `lib/telegram.ts` now says exactly that, so the next consumer cannot guess.
+2. **One paper total instead of three names for it.** `botPnlSummary` returned
+   `simGross`, `simCredited` and `simNet`, all three assigned `stats.simNet`. A
+   paper fill records its credit in the row amount and pays no receipt gas, so
+   there is no gross or fee figure distinct from the net — the three names
+   promised three quantities and delivered one. `/pnl` then printed two of them
+   ("Simulated gross … paper bankroll …") plus a third "SIM net" line, the same
+   number three times. Now: one field (`simNet`), one line, and
+   `simCredited`'s "bankroll" claim is gone too (a cumulative credit is not a
+   balance; the balance is `terminalStates.balance`).
+3. **`/pnl` figures carry their unit.** The block headers said "BNB FlashBolt" /
+   "SOL FlashBolt" and every number under them was bare, so a copied line
+   ("Net +0.0451") had no unit at all. All four figures per block — gross, gas,
+   net and the 24 h net — now print BNB or SOL. The SIM total spans chains, so
+   it says "paper credit, all chains, mixed units" instead of borrowing a
+   ticker; the same for the all-filter footer line.
+4. **The channel board stops printing a number when there is none.** With no
+   per-chain bucket there was no live fill, no paper fill and no gas that day,
+   yet the line still printed the mixed-unit `pnlToday` scalar. It now reads
+   "no fills recorded". (`pnlToday` stays in the stored snapshot shape — older
+   snapshots carry it and it is documented as the legacy mixed-unit fallback —
+   it is simply never rendered as a currency.)
+5. **The legacy `pnlStats.byChain` value removes itself.** Round 60 left the
+   map dead in stored documents and the validator entry in place, with a manual
+   rewrite migration as the follow-up. That migration now exists as part of the
+   sweep: `sweepPnlByChainBatch` (the renamed per-chain backfill step) strips
+   `byChain` from every doc it scans and reports `pnlByChainLegacyStripped`.
+   Every full rewrite (`writePnlStats`, the SOL purge, `backfillUserPnlByChain`)
+   and every execution write (`bumpPnlStats`) patches it to `undefined` as
+   well, so a doc that is written at all loses the dead field immediately. No
+   user action, no operator command, no extra read on the hot path.
+
+Not fixed, still recorded: `amountBnb` / `gasUsedBnb` name BNB on SOL rows. That
+is a rename across ~40 call sites plus the stored schema — a naming change, not
+a figure that reads wrong — and it is the one item on the old list that cannot
+be done "seamlessly".
+
+### The challenge pass
+
+1. **The strip must not queue behind the fold cap.** The first draft stripped
+   only docs that still needed a fold, or after the `maxBackfill` break — a doc
+   with the map but with `byChain` would then have waited behind three other
+   users' full-history folds, every run. The loop now strips first and applies
+   the cap only to the fold: one patch with no scan behind it never waits.
+2. **`updatedAt` is deliberately not stamped.** A strip is not a recompute; the
+   totals did not change, so the doc keeps the timestamp of the write that
+   produced them. The test asserts it.
+3. **Deleting the validator entry in this round would be the break, not the
+   strip.** Convex validates a whole document on write AND refuses a schema push
+   that invalidates stored documents. While any doc still carries `byChain`, the
+   push that drops the entry fails — and a doc written before that would fail its
+   next write. The strip has to reach the data first, so the entry stays with a
+   comment that names the exact signal for removing it: a deployed sweep
+   reporting `pnlByChainLegacyStripped: 0`.
+4. **The scan window is still a real bound.** 200 docs per run in creation
+   order; a doc beyond it waits for the next sweep (144 runs/day). The counter
+   only reads 0 when the whole table has been reached.
+5. **The test's fake patch had to become faithful.** `Object.assign` leaves a
+   key whose value is `undefined` in place, which is exactly the state a strip
+   must not produce; it now deletes such keys, the way Convex does. Without
+   that, the strip test would have passed on a document that still carried the
+   field.
+6. **Rewrites that do not happen.** A purge that removes nothing and a doc that
+   already has the map do not write, so such a doc keeps `byChain` until an
+   execution write or the sweep reaches it. That is the reason the sweep is the
+   primary path rather than the write paths.
+7. **A cached fleet snapshot keeps the old `onChainToday`** (today's wins) until
+   the snapshot refreshes — the cache guard does not test that field. It is
+   rendered nowhere, so no board shows it; the next computation is correct.
+8. **The EVM block still labels its aggregate "BNB".** `netPnl` is the EVM
+   total, which is BNB only while the fleet runs BSC. That is the pre-existing
+   Round 58 caveat, and the header already asserted the same thing; the change
+   adds the unit to the figures, it does not invent a new claim.
+9. **Paper `simNet` is a cross-chain sum** and is labelled as one. Fixing it
+   properly needs a per-chain paper map (a new stored field, fold and backfill);
+   the honest label is the proportionate step, the same way
+   `fmtLifetimeByChain` handles a mixed scalar.
+10. **`pnlMessage`'s live blocks are still the EVM aggregate per chain pair**
+    (`liveCount` / `solLiveCount`), unchanged from Round 55; the units now match
+    what those blocks already claimed to be.
+
+### Changes
+
+- `src/convex/terminal.ts`: `botPnlSummary` returns one paper total; the strip
+  (`byChain: undefined`) on `bumpPnlStats`, `writePnlStats`, both purge patches
+  and `backfillUserPnlByChain`.
+- `src/convex/retention.ts`: `backfillPnlByChainBatch` → `sweepPnlByChainBatch`
+  (strip + fold, strip outside the cap), sweep result
+  `pnlByChainLegacyStripped`.
+- `src/convex/signals.ts`: `onChainToday = liveExecutionsToday`.
+- `src/lib/telegram.ts`: `FleetMetrics.onChainToday` doc; the empty-day PnL line
+  no longer prints a mixed-unit number.
+- `src/lib/telegramBot.ts`: `PnlLite` loses `simGross` / `simCredited`; `/pnl`
+  prints BNB/SOL on every figure and labels the paper total as cross-chain.
+- `src/convex/schema.ts`: the legacy comment now names the automatic strip and
+  the one-deploy rule for deleting the entry.
+- `src/convex/__tests__/retention-backfill.test.ts`: the fake patch deletes
+  `undefined` fields; the map-only doc is stripped once and not rewritten again;
+  the legacy-only doc is both backfilled and stripped.
+- `src/lib/__tests__/telegram.test.ts`, `telegram-menu.test.ts`: the no-bucket
+  line and the `PnlLite` fixture follow the new shape.
+- Two pre-existing lint errors in `telegramBot.ts` (an unused
+  `fmtLifetimeByChain` import, two needless `\_` escapes that produced the same
+  text) were fixed so the touched file lints clean.
+
+### Checks
+
+- `bun run typecheck` — 0
+- `bun test src/convex/__tests__/retention-backfill.test.ts src/convex/__tests__/reset-account.test.ts src/lib/__tests__/telegram.test.ts src/lib/__tests__/telegram-menu.test.ts`
+  — 65 pass / 0 fail
+- `bunx eslint` on the 8 touched files — 0
+- `bun run check:telegram-docs` — ok (40 menu commands documented, 39 on /help)
+- Nothing deployed; no production data touched; `shiny-bulldog-311` untouched.
+  The `/pnl` text was not viewed in a Telegram client (no bot session here); it
+  is covered by the pure formatter tests only.
+
+### Follow-ups
+
+1. Delete `pnlStats.byChain` from `schema.ts` (one line) once a deployed sweep
+   reports `pnlByChainLegacyStripped: 0`.
+2. Rename `amountBnb` / `gasUsedBnb` to native-neutral names (schema + ~40 call
+   sites; the only item on the old list that is not a wrong figure).
+3. A dormant account reset before Round 60 keeps a scalar of 0 until its next
+   execution write (its card reads the map, so the card is right).
+4. Deploy still blocked by the Convex free-plan function limit; the webhook
+   needs re-registering after a deploy.
+5. Push still needs a token with Contents: write.

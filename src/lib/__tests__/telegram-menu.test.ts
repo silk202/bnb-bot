@@ -100,8 +100,6 @@ const PNL: PnlLite = {
   solNet24h: 0,
   simCount: 0,
   simWins: 0,
-  simGross: 0,
-  simCredited: 0,
   simNet: 0,
 };
 

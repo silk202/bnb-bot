@@ -265,7 +265,11 @@ async function computeFleetMetrics(ctx: QueryCtx): Promise<FleetMetrics> {
     // Only a fallback for pre-chain-scoping snapshots: these amounts are in
     // mixed native units and must never be rendered as one currency.
     const pnlToday = Math.round((livePnlToday + paperPnlToday) * 1e6) / 1e6;
-    const onChainToday = liveWinsToday;
+    // On-chain = executions that actually reached a chain today, success and
+    // reverted rows alike (both broadcast and both paid gas). This used to be
+    // `liveWinsToday`, which answers a different question; no readout renders
+    // the field yet, so the value is fixed before a consumer can trust it.
+    const onChainToday = liveExecutionsToday;
 
     // LIFETIME PnL, chain-scoped. `terminalStates.lifetimePnl` is NOT the
     // source: it is one scalar per terminal (and a state that runs BNB and SOL

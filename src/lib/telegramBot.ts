@@ -11,7 +11,7 @@
  * complete secure pairing before anything beyond /start /pair /help works.
  */
 
-import { fmtLifetimeByChain, fmtWinRate, nativeUnitForChain } from "./telegram";
+import { fmtWinRate, nativeUnitForChain } from "./telegram";
 
 // ---------------------------------------------------------------------------
 // Types shared with the backend
@@ -1739,11 +1739,13 @@ export interface PnlLite {
   solLive24h: number;
   solWins24h: number;
   solNet24h: number;
-  /** SIM (paper) roll-up — executions with no on-chain txHash. */
+  /**
+   * SIM (paper) roll-up — executions with no on-chain txHash. `simNet` IS the
+   * paper credit: a paper fill records its credit in the row amount and pays no
+   * receipt gas, so there is no separate gross or fee figure to show.
+   */
   simCount: number;
   simWins: number;
-  simGross: number;
-  simCredited: number;
   simNet: number;
 }
 
@@ -1770,44 +1772,45 @@ export function pnlMessage(p: PnlLite, filter: ExecFilter = "all"): { text: stri
       ? "💰 **PnL — all executions**"
       : filter === "live"
         ? "⛓ **Live on-chain PnL**"
-        : "🧪 **SIM PnL** (paper · eth\_simulation)";
+        : "🧪 **SIM PnL** (paper · eth_simulation)";
   // The split is global (BNB live + SOL live vs paper) in every view.
   const splitLine = execSplitBar(p.liveCount + p.solLiveCount, p.simCount);
   const body =
     filter === "sim"
       ? [
           `• SIM executions ${p.simCount} · wins ${p.simWins}`,
-          `• Simulated gross +${fmtNum(p.simGross)} · paper bankroll +${fmtNum(p.simCredited)}`,
-          `• **SIM net +${fmtNum(p.simNet)}** (no on-chain footprint)`,
+          // Paper rows span chains, so the total has no single native unit —
+          // it says so instead of borrowing BNB or SOL.
+          `• **SIM net +${fmtNum(p.simNet)}** — paper credit, all chains, mixed units (no on-chain footprint)`,
         ]
       : filter === "live"
         ? [
             "**BNB FlashBolt**",
             `• Live txs ${p.liveCount} · wins ${p.wins}`,
-            `• Gross +${fmtNum(p.grossProfit)} · gas −${fmtNum(p.gasBurned)}`,
-            `• **Net +${fmtNum(p.netPnl)}**`,
-            `• 24h: ${p.live24h} txs · ${p.wins24h} wins · net +${fmtNum(p.net24h)}`,
+            `• Gross +${fmtNum(p.grossProfit)} BNB · gas −${fmtNum(p.gasBurned)} BNB`,
+            `• **Net +${fmtNum(p.netPnl)} BNB**`,
+            `• 24h: ${p.live24h} txs · ${p.wins24h} wins · net +${fmtNum(p.net24h)} BNB`,
             "",
             "**SOL FlashBolt**",
             `• Live txs ${p.solLiveCount} · wins ${p.solWins}`,
-            `• Gross +${fmtNum(p.solGrossProfit)} · gas −${fmtNum(p.solGasBurned)}`,
-            `• **Net +${fmtNum(p.solNetPnl)}**`,
-            `• 24h: ${p.solLive24h} txs · ${p.solWins24h} wins · net +${fmtNum(p.solNet24h)}`,
+            `• Gross +${fmtNum(p.solGrossProfit)} SOL · gas −${fmtNum(p.solGasBurned)} SOL`,
+            `• **Net +${fmtNum(p.solNetPnl)} SOL**`,
+            `• 24h: ${p.solLive24h} txs · ${p.solWins24h} wins · net +${fmtNum(p.solNet24h)} SOL`,
           ]
         : [
             "**BNB FlashBolt**",
             `• Live txs ${p.liveCount} · wins ${p.wins}`,
-            `• Gross +${fmtNum(p.grossProfit)} · gas −${fmtNum(p.gasBurned)}`,
-            `• **Net +${fmtNum(p.netPnl)}**`,
-            `• 24h: ${p.live24h} txs · ${p.wins24h} wins · net +${fmtNum(p.net24h)}`,
+            `• Gross +${fmtNum(p.grossProfit)} BNB · gas −${fmtNum(p.gasBurned)} BNB`,
+            `• **Net +${fmtNum(p.netPnl)} BNB**`,
+            `• 24h: ${p.live24h} txs · ${p.wins24h} wins · net +${fmtNum(p.net24h)} BNB`,
             "",
             "**SOL FlashBolt**",
             `• Live txs ${p.solLiveCount} · wins ${p.solWins}`,
-            `• Gross +${fmtNum(p.solGrossProfit)} · gas −${fmtNum(p.solGasBurned)}`,
-            `• **Net +${fmtNum(p.solNetPnl)}**`,
-            `• 24h: ${p.solLive24h} txs · ${p.solWins24h} wins · net +${fmtNum(p.solNet24h)}`,
+            `• Gross +${fmtNum(p.solGrossProfit)} SOL · gas −${fmtNum(p.solGasBurned)} SOL`,
+            `• **Net +${fmtNum(p.solNetPnl)} SOL**`,
+            `• 24h: ${p.solLive24h} txs · ${p.solWins24h} wins · net +${fmtNum(p.solNet24h)} SOL`,
             "",
-            `**🧪 SIM (paper)** — ${p.simCount} execs · net +${fmtNum(p.simNet)}`,
+            `**🧪 SIM (paper)** — ${p.simCount} execs · net +${fmtNum(p.simNet)} (all chains, mixed units)`,
           ];
   return {
     text: [header, splitLine, "", ...body].join("\n"),
@@ -2244,7 +2247,7 @@ export function tradeAlertMessage(input: {
   const tx = input.txHash ? `\n🔗 \`${input.txHash.slice(0, 24)}…\`` : "";
   if (input.sim) {
     return [
-      "🧪 **SIM TRADE — PAPER ONLY (eth\_simulation)**",
+      "🧪 **SIM TRADE — PAPER ONLY (eth_simulation)**",
       "———————————————",
       "⚡ *Simulated route executed*",
       "",

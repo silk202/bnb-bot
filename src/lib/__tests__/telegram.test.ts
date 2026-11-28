@@ -354,8 +354,12 @@ describe("buildSignalMessage — the session dashboard delivered to the channel"
     const msg = buildSignalMessage(session, SCORE, legacy, "session_update");
     expect(msg.body).toContain("• Terminals: 3 active · 2 bots running");
     expect(msg.body).toContain("• Executions today: 14 · wins 11 (79%)");
-    // No per-chain buckets: a mixed sum cannot honestly carry a currency.
-    expect(msg.body).toContain("• Fleet PnL today: +0.0421 · opportunities: 6");
+    // No per-chain buckets means no fill and no gas today: there is no PnL to
+    // print, and the mixed sum is neither given a currency nor dressed up as a
+    // number.
+    expect(msg.body).toContain(
+      "• Fleet PnL today: no fills recorded · opportunities: 6",
+    );
     expect(msg.body).not.toContain("BNB");
     expect(msg.body).not.toContain("paper");
   });

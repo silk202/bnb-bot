@@ -330,10 +330,17 @@ const schema = defineSchema(
       simNet: v.number(),
       // LEGACY, never written or read: the net-only per-chain map that
       // `byChainDetail` replaced. Net is derived from it (`gross - gas`), so
-      // there is exactly one per-chain map. This entry stays only because
-      // Convex validates a WHOLE document on patch — dropping it while stored
-      // rows still carry the value would make their next write fail. Safe to
-      // delete once a rewrite migration has stripped the value.
+      // there is exactly one per-chain map. The VALUE is removed from stored
+      // docs automatically, with no migration to run by hand: every full
+      // rewrite (writePnlStats, the SOL purge, the backfill) and every
+      // execution write patches it to `undefined`, and the retention sweep
+      // strips it from every doc it scans, reporting the count as
+      // `pnlByChainLegacyStripped`. This validator entry has to survive ONE
+      // deployed sweep: Convex validates a whole document on write and refuses
+      // a schema push that invalidates stored documents, so dropping the entry
+      // while any doc still carries the value would break that doc's next
+      // write (and the push itself). Delete the entry — one line — once the
+      // counter reports 0.
       byChain: v.optional(v.record(v.string(), v.number())),
       // THE per-chain map: all-time LIVE gross, gas, live count and wins, each
       // in that chain's own native unit (bsc → BNB, solana → SOL). It is the

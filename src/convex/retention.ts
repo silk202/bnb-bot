@@ -75,29 +75,45 @@ const MAX_PNL_BACKFILL_SCAN = 200;
 const MAX_PNL_BACKFILL = 3;
 
 /**
- * Fill the per-chain lifetime maps for a bounded batch of `pnlStats` docs —
- * step 9 of the sweep, exported so it can be driven in a test without a
- * deployment. Returns how many docs needed a fold and how many were scanned.
+ * Fill the per-chain lifetime map for a bounded batch of `pnlStats` docs and
+ * strip the LEGACY net map from any doc that still carries it — step 9 of the
+ * sweep, exported so it can be driven in a test without a deployment.
  *
- * A doc is done when it carries the per-chain map: a delta-only write would
- * understate the all-time figures, so the full-history fold is the only exact
- * fill.
+ * A doc is done (for the map) when it carries `byChainDetail`: a delta-only
+ * write would understate the all-time figures, so the full-history fold is the
+ * only exact fill.
+ *
+ * The strip is the other half of Round 60's collapse. `pnlStats.byChain` is
+ * dead data now — no reader consults it and no writer produces it — but it is
+ * still IN stored documents, and Convex validates a document as a whole, so
+ * the validator entry cannot be deleted while any doc carries the value. This
+ * sweep removes it automatically: no manual data migration, one patch per
+ * affected doc, and `updatedAt` is deliberately left alone because the totals
+ * did not change.
  */
-export async function backfillPnlByChainBatch(
+export async function sweepPnlByChainBatch(
   ctx: MutationCtx,
   opts: { maxScan?: number; maxBackfill?: number } = {},
-): Promise<{ backfilled: number; scanned: number }> {
+): Promise<{ backfilled: number; stripped: number; scanned: number }> {
   const maxScan = opts.maxScan ?? MAX_PNL_BACKFILL_SCAN;
   const maxBackfill = opts.maxBackfill ?? MAX_PNL_BACKFILL;
   const statsRows = await ctx.db.query("pnlStats").take(maxScan);
   let backfilled = 0;
+  let stripped = 0;
   for (const row of statsRows) {
-    if (backfilled >= maxBackfill) break;
+    // Strip first and regardless of the fold cap: removing a dead field costs
+    // one patch, so a doc must never wait behind a backfill budget that is per
+    // run, not per row.
+    if (row.byChain !== undefined) {
+      await ctx.db.patch(row._id, { byChain: undefined });
+      stripped += 1;
+    }
     if (row.byChainDetail !== undefined) continue;
+    if (backfilled >= maxBackfill) continue;
     const res = await backfillUserPnlByChain(ctx, row.userId);
     if (res.backfilled) backfilled += 1;
   }
-  return { backfilled, scanned: statsRows.length };
+  return { backfilled, stripped, scanned: statsRows.length };
 }
 
 export const applyDailyRetention = internalMutation({
@@ -221,18 +237,22 @@ export const applyDailyRetention = internalMutation({
       .take(MAX_TRACKED_MESSAGE_DELETES);
     for (const m of staleTracked) await ctx.db.delete(m._id);
 
-    // ── 9) Per-chain lifetime maps — filled once, by the sweep that prunes ──
-    // A `pnlStats` doc written before the maps existed has no exact per-chain
+    // ── 9) Per-chain lifetime map + the legacy net map ─────────────────────
+    // A `pnlStats` doc written before the map existed has no exact per-chain
     // lifetime figure, so every board has to fall back to a cross-chain scalar.
-    // The maps are folded from LIVE rows only (paper is what this sweep
-    // deletes), so retention is the right place to fill them: no user action,
-    // no UI-triggered mutation, and one point read per doc on every later run.
-    const pnlSweep = await backfillPnlByChainBatch(ctx);
+    // The map is folded from LIVE rows only (paper is what this sweep deletes),
+    // so retention is the right place to fill it: no user action, no
+    // UI-triggered mutation, and one point read per doc on every later run.
+    // The same pass strips `byChain` (the pre-collapse net map) from every doc
+    // it reaches, which is what makes the validator entry deletable once the
+    // counter below reports 0.
+    const pnlSweep = await sweepPnlByChainBatch(ctx);
 
     return {
       notifications: oldNotifs.length,
       executionsPaper: execsDeleted,
       pnlByChainBackfilled: pnlSweep.backfilled,
+      pnlByChainLegacyStripped: pnlSweep.stripped,
       telegramSignals: oldSignals.length,
       operatorCodes: codesDeleted,
       rateLimits: bucketsDeleted,
