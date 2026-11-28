@@ -76,7 +76,7 @@ export default function SolBot() {
         kind: e.status,
         text:
           e.status === "success"
-            ? `Executed +${e.amountBnb.toFixed(4)} SOL (${e.profitPct.toFixed(2)}%)${e.lender ? ` · ${e.lender}` : ""}${e.payoutBnb ? ` · payout ${e.payoutBnb.toFixed(4)} SOL auto-sent` : ""}`
+            ? `Executed +${e.amountNative.toFixed(4)} SOL (${e.profitPct.toFixed(2)}%)${e.lender ? ` · ${e.lender}` : ""}${e.payoutBnb ? ` · payout ${e.payoutBnb.toFixed(4)} SOL auto-sent` : ""}`
             : e.status === "blocked"
               ? `Route blocked by guard${e.lender ? ` · ${e.lender}` : ""}`
               : e.status === "failed"
@@ -156,7 +156,7 @@ export default function SolBot() {
       if (e.status === "success") {
         // Paper rows (no txHash) carry the exact credited amount; live rows
         // are net of the real gas deducted on-chain.
-        pnl += e.txHash ? e.amountBnb - (e.gasUsedBnb ?? 0) : e.amountBnb;
+        pnl += e.txHash ? e.amountNative - (e.gasUsedNative ?? 0) : e.amountNative;
         if (e.ts >= dayAgo) tradesToday += 1;
         payouts += e.payoutBnb ?? 0;
       }

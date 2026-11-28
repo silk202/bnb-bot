@@ -246,7 +246,7 @@ export default function SolScanner() {
         await recordRef.current({
           label: r.legs.join(" → "),
           profitPct: r.profitPct,
-          amountBnb: 0,
+          amountNative: 0,
           status: "failed",
           lender: r.lender,
           dexes: r.dexes.join("+"),
@@ -266,7 +266,7 @@ export default function SolScanner() {
         await recordRef.current({
           label: r.legs.join(" → "),
           profitPct: r.profitPct,
-          amountBnb: 0,
+          amountNative: 0,
           status: "failed",
           lender: r.lender,
           dexes: r.dexes.join("+"),
@@ -305,7 +305,7 @@ export default function SolScanner() {
         await recordRef.current({
           label: r.legs.join(" → "),
           profitPct: r.profitPct,
-          amountBnb: 0,
+          amountNative: 0,
           status: "below_floor",
           lender: r.lender,
           dexes: r.dexes.join("+"),
@@ -341,7 +341,7 @@ export default function SolScanner() {
             await recordRef.current({
               label: r.legs.join(" → "),
               profitPct: r.profitPct,
-              amountBnb: 0,
+              amountNative: 0,
               status: "failed",
               lender: r.lender,
               dexes: r.dexes.join("+"),
@@ -408,7 +408,7 @@ export default function SolScanner() {
             await recordRef.current({
               label: r.legs.join(" → "),
               profitPct: r.profitPct,
-              amountBnb: 0,
+              amountNative: 0,
               status: refusedBeforeWallet ? "failed" : "below_floor",
               lender: r.lender,
               dexes: r.dexes.join("+"),
@@ -438,7 +438,7 @@ export default function SolScanner() {
           await recordRef.current({
             label: `LIVE ${r.legs.join(" → ")}`,
             profitPct: Math.round(out.netPct * 100) / 100,
-            amountBnb: netSol,
+            amountNative: netSol,
             status: "success",
             lender: r.lender,
             dexes: [...out.venues].join("+") || r.dexes.join("+"),
@@ -475,7 +475,7 @@ export default function SolScanner() {
           await recordRef.current({
             label: r.legs.join(" → "),
             profitPct: r.profitPct,
-            amountBnb: 0,
+            amountNative: 0,
             status: "failed",
             lender: r.lender,
             dexes: r.dexes.join("+"),
@@ -493,7 +493,7 @@ export default function SolScanner() {
           label: r.legs.join(" → "),
           profitPct: r.profitPct,
           // Paper credit: profit % of the loan, denominated in SOL.
-          amountBnb: ok
+          amountNative: ok
             ? Math.round(((r.loanSizeSol ?? r.loanSizeBnb) * r.profitPct) / 100 * 1e6) / 1e6
             : 0,
           status: ok ? "success" : "failed",

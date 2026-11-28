@@ -284,7 +284,7 @@ export interface FlashLoanReceipt {
   /** Present on contract-creation receipts — the deployed contract address. */
   contractAddress?: string;
   /** Real gas cost in BNB: receipt gasUsed × the tx's actual gas price. */
-  gasUsedBnb?: number;
+  gasUsedNative?: number;
 }
 
 /**
@@ -406,7 +406,7 @@ export async function waitForFlashLoanReceipt(
   }
   // Real gas cost: receipt gasUsed × the tx's actual gas price (the receipt's
   // effectiveGasPrice when present, otherwise eth_getTransactionByHash).
-  let gasUsedBnb: number | undefined;
+  let gasUsedNative: number | undefined;
   let contractAddress: string | undefined;
   try {
     if (typeof receipt.contractAddress === "string" && receipt.contractAddress) {
@@ -419,7 +419,7 @@ export async function waitForFlashLoanReceipt(
         params: [txHash],
       })) as { gasPrice?: string } | null)?.gasPrice;
     if (gasPriceHex) {
-      gasUsedBnb = computeGasUsedBnb(receipt.gasUsed ?? "0x0", gasPriceHex);
+      gasUsedNative = computeGasUsedNative(receipt.gasUsed ?? "0x0", gasPriceHex);
     }
   } catch {
     // Gas cost is a nicety for analytics — it never blocks confirmation.
@@ -430,7 +430,7 @@ export async function waitForFlashLoanReceipt(
     blockNumber: Number.parseInt(receipt.blockNumber ?? "0", 16),
     gasUsed: String(Number.parseInt(receipt.gasUsed ?? "0", 16)),
     contractAddress,
-    gasUsedBnb,
+    gasUsedNative,
   };
 }
 
@@ -443,7 +443,7 @@ export async function waitForFlashLoanReceipt(
  * BigInt math, rounded to 6 decimals. Garbage input degrades to 0 instead of
  * throwing, so analytics never crash on malformed RPC replies.
  */
-export function computeGasUsedBnb(gasUsedHex: string, gasPriceHex: string): number {
+export function computeGasUsedNative(gasUsedHex: string, gasPriceHex: string): number {
   try {
     const gasUsed = BigInt(gasUsedHex || "0x0");
     const gasPrice = BigInt(gasPriceHex || "0x0");
@@ -503,7 +503,7 @@ export interface OnChainReceipt {
   status: "success" | "reverted" | "pending";
   blockNumber: number;
   gasUsed: string;
-  gasUsedBnb?: number;
+  gasUsedNative?: number;
   /** Present on contract-creation receipts — the deployed contract address. */
   contractAddress?: string;
 }
@@ -542,20 +542,20 @@ export async function fetchTransactionReceipt(
           ? "reverted"
           : "pending";
     const gasUsed = receipt.gasUsed ?? "0x0";
-    let gasUsedBnb: number | undefined;
+    let gasUsedNative: number | undefined;
     const gasPriceHex =
       receipt.effectiveGasPrice ??
       ((await post("eth_getTransactionByHash", [txHash])) as {
         gasPrice?: string;
       } | null)?.gasPrice;
     if (gasPriceHex) {
-      gasUsedBnb = computeGasUsedBnb(gasUsed, gasPriceHex);
+      gasUsedNative = computeGasUsedNative(gasUsed, gasPriceHex);
     }
     return {
       status,
       blockNumber: Number.parseInt(receipt.blockNumber ?? "0x0", 16),
       gasUsed,
-      gasUsedBnb,
+      gasUsedNative,
       contractAddress:
         typeof receipt.contractAddress === "string" &&
         receipt.contractAddress &&

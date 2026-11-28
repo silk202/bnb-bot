@@ -66,8 +66,8 @@ export default function SolHistory() {
     for (const r of rows) {
       if (r.status !== "success") continue;
       wins += 1;
-      profit += r.amountBnb;
-      if (r.txHash && !r.txHash.startsWith("sim-")) gas += r.gasUsedBnb ?? 0;
+      profit += r.amountNative;
+      if (r.txHash && !r.txHash.startsWith("sim-")) gas += r.gasUsedNative ?? 0;
     }
     return { wins, profit, gas, net: profit - gas };
   }, [rows]);
@@ -254,7 +254,7 @@ export default function SolHistory() {
                         )}
                       >
                         {e.status === "success" ? "+" : ""}
-                        {e.amountBnb.toFixed(4)} SOL
+                        {e.amountNative.toFixed(4)} SOL
                       </div>
                       <div className="text-[10px] text-muted-foreground">
                         {e.profitPct > 0 ? "+" : ""}

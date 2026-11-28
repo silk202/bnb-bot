@@ -314,7 +314,7 @@ export default function SolSniper() {
       void recordExitRef.current({
         label: `LIVE EXIT ${ev.position.symbol} (${ev.reason.replace("_", " ")})`,
         profitPct: Math.round(ev.roiPctAtDecision * 100) / 100,
-        amountBnb: realizedSol,
+        amountNative: realizedSol,
         status: "success",
         dexes: ev.engine === "jito" ? "JUP+Jito" : "JUP",
         chain: "solana",
@@ -537,7 +537,7 @@ export default function SolSniper() {
           await recordRef.current({
             label: rowLabel,
             profitPct: 0,
-            amountBnb: 0,
+            amountNative: 0,
             status: "failed",
             dexes: "JUP",
             chain: "solana",
@@ -586,7 +586,7 @@ export default function SolSniper() {
           await recordRef.current({
             label: rowLabel,
             profitPct: 0,
-            amountBnb: 0,
+            amountNative: 0,
             status: "failed",
             dexes: buy.venue ?? "JUP",
             chain: "solana",
@@ -636,7 +636,7 @@ export default function SolSniper() {
         void recordRef.current({
           label: `LIVE SNIPE ${token.symbol}`,
           profitPct: 0,
-          amountBnb: 0,
+          amountNative: 0,
           status: "success",
           dexes: buy.venue ?? "JUP",
           chain: "solana",
@@ -668,7 +668,7 @@ export default function SolSniper() {
           await recordRef.current({
             label: `LIVE EXIT ${token.symbol} (immediate)`,
             profitPct: 0,
-            amountBnb: 0,
+            amountNative: 0,
             status: "success",
             dexes: `${buy.venue ?? "JUP"}+${sell.engine === "jito" ? "Jito" : "RPC"}`,
             chain: "solana",

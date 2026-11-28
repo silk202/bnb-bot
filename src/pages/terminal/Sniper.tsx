@@ -774,7 +774,7 @@ export default function Sniper() {
                   await recordExecution({
                     label: `Payout blocked [${verdict.level}] ${pos.symbol}: ${verdict.reason}`.slice(0, 300),
                     profitPct: pnl,
-                    amountBnb: payoutNative,
+                    amountNative: payoutNative,
                     status: "blocked",
                     network,
                     chain: pos.chain,

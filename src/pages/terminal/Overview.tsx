@@ -8,6 +8,7 @@ import { MyAccessPanel } from "@/components/MyAccessPanel";
 import { TerminalSessionsStrip } from "@/components/TerminalSessionsStrip";
 import { DrillStatusCard } from "@/components/DrillStatusCard";
 import { fmtSignLatency, isLiveTxHash } from "@/lib/telegram";
+import { nativeAmountOf, nativeGasOf } from "@/lib/native-amount";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -111,8 +112,8 @@ function netExecutionPnl(e: Doc<"executions">): number {
   // Only a real broadcast paid gas. A `sim-` pseudo-hash is a paper marker, so
   // it must not be netted against a receipt it never had (same rule the ledger
   // and the channel board use).
-  const gas = isLiveTxHash(e.txHash) ? (e.gasUsedBnb ?? 0) : 0;
-  return Math.round((e.amountBnb - gas) * 1e6) / 1e6;
+  const gas = isLiveTxHash(e.txHash) ? (nativeGasOf(e) ?? 0) : 0;
+  return Math.round((nativeAmountOf(e) - gas) * 1e6) / 1e6;
 }
 
 function buildPnlSeries(
@@ -450,12 +451,12 @@ export default function Overview() {
       net += pnl;
       if (isLiveTxHash(e.txHash)) {
         onChain += pnl;
-        gas += e.gasUsedBnb ?? 0;
+        gas += e.gasUsedNative ?? 0;
       } else {
         paper += pnl;
       }
       wins += 1;
-      best = Math.max(best, e.amountBnb);
+      best = Math.max(best, e.amountNative);
       if (e.method === "cross-chain") {
         xcsCount += 1;
         xcsPnl += pnl;

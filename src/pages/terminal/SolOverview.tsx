@@ -12,6 +12,7 @@ import { HoneyPotGuard } from "@/components/HoneyPotGuard";
 import { TerminalSessionsStrip } from "@/components/TerminalSessionsStrip";
 import { DrillStatusCard } from "@/components/DrillStatusCard";
 import { fmtSignLatency, isLiveTxHash } from "@/lib/telegram";
+import { nativeAmountOf, nativeGasOf } from "@/lib/native-amount";
 import { MarketNewsPanel } from "@/components/MarketNewsPanel";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -100,8 +101,8 @@ function useSolPrice() {
 function netExecutionPnl(e: Doc<"executions">): number {
   if (e.status !== "success") return 0;
   // Only a real broadcast paid gas — a `sim-` pseudo-hash is a paper marker.
-  const gas = isLiveTxHash(e.txHash) ? (e.gasUsedBnb ?? 0) : 0;
-  return Math.round((e.amountBnb - gas) * 1e6) / 1e6;
+  const gas = isLiveTxHash(e.txHash) ? (nativeGasOf(e) ?? 0) : 0;
+  return Math.round((nativeAmountOf(e) - gas) * 1e6) / 1e6;
 }
 
 function buildPnlSeries(executions: Doc<"executions">[] | undefined) {
@@ -360,12 +361,12 @@ export default function SolOverview() {
       net += pnl;
       if (isLiveTxHash(e.txHash)) {
         onChain += pnl;
-        gas += e.gasUsedBnb ?? 0;
+        gas += e.gasUsedNative ?? 0;
       } else {
         paper += pnl;
       }
       wins += 1;
-      best = Math.max(best, e.amountBnb);
+      best = Math.max(best, e.amountNative);
     }
     return {
       net,

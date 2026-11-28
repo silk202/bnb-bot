@@ -256,7 +256,7 @@ export default function Contract() {
     txHash: string;
     contractAddress: string;
     blockNumber: number;
-    gasUsedBnb?: number;
+    gasUsedNative?: number;
   } | null>(null);
   // Private-relay submission (privateSubmit) — hot-wallet deploys target the
   // relay when one is registered for this chain/network.
@@ -474,7 +474,7 @@ export default function Contract() {
         status: "success" | "reverted";
         txHash: Hex;
         blockNumber: number;
-        gasUsedBnb?: number;
+        gasUsedNative?: number;
         contractAddress?: string;
       };
       let signer: string;
@@ -512,7 +512,7 @@ export default function Contract() {
           status: onChain.status === "success" ? "success" : "reverted",
           txHash,
           blockNumber: onChain.blockNumber,
-          gasUsedBnb: onChain.gasUsedBnb,
+          gasUsedNative: onChain.gasUsedNative,
           contractAddress: onChain.contractAddress,
         };
       } else {
@@ -549,7 +549,7 @@ export default function Contract() {
         txHash: receipt.txHash,
         contractAddress,
         blockNumber: receipt.blockNumber,
-        gasUsedBnb: receipt.gasUsedBnb,
+        gasUsedNative: receipt.gasUsedNative,
       });
       setDeployAttribution({ signer, relay, relayDegraded });
       setContractAddress(contractAddress);
@@ -1561,8 +1561,8 @@ export default function Contract() {
                           <span>
                             gas{" "}
                             <span className="font-mono">
-                              {deployed.gasUsedBnb !== undefined
-                                ? `${deployed.gasUsedBnb.toFixed(6)} ${net.nativeSymbol}`
+                              {deployed.gasUsedNative !== undefined
+                                ? `${deployed.gasUsedNative.toFixed(6)} ${net.nativeSymbol}`
                                 : "—"}
                             </span>{" "}
                             (from the real receipt)

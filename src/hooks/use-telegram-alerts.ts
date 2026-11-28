@@ -106,12 +106,12 @@ export function useTelegramAlerts() {
   );
 
   const snipeExecuted = useCallback(
-    (symbol: string, amountBnb: number, signingLatencyMs?: number) => {
+    (symbol: string, amountNative: number, signingLatencyMs?: number) => {
       const lat = fmtSignLatency(signingLatencyMs);
       sendAlert(
         "snipe_executed",
         `⚡ Snipe Submitted${lat ? ` · ${lat}` : ""}`,
-        `${symbol} · ${amountBnb} BNB buy · flash loan automated`,
+        `${symbol} · ${amountNative} BNB buy · flash loan automated`,
       );
     },
     [sendAlert],

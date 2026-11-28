@@ -5836,3 +5836,105 @@ be done "seamlessly".
 4. Deploy still blocked by the Convex free-plan function limit; the webhook
    needs re-registering after a deploy.
 5. Push still needs a token with Contents: write.
+
+## Round 62 — the native field names, and the archive rows that keep the old ones
+
+Request: "code review, rename native fields".
+
+### The defect
+
+`executions.amountBnb` / `gasUsedBnb` hold a row's amount and receipt gas in
+the row's OWN chain unit — BNB on `bsc`, SOL on `solana`, ETH on
+`ethereum`/`arbitrum`, POL on `polygon`. The name said BNB on every Solana row,
+and readers that trusted it produced cross-unit totals (Rounds 58–61). A field
+that lies about its unit is the root of those wrong figures, so the name goes.
+
+### Review findings
+
+1. **`executions` was the last place still naming a native amount after BNB.**
+   `payoutBlocks.amountNative`, `executionBlocks.ts`, `payouts.ts` and
+   `chains/execution/authorization.ts` already used `amountNative` — untouched
+   by this round. The ledger row was the outlier; the rename adopts the name the
+   rest of the codebase already uses rather than inventing a new one.
+2. **One accessor, not a `??` in every board.** `src/lib/native-amount.ts` is
+   the only code that knows the archive names: `nativeAmountOf` /
+   `nativeGasOf`. Every reader (the PnL fold, the day board, the purge, the
+   history page) goes through them, so an archive row and a current row read
+   identically and no consumer has to know which generation it sees.
+3. **"No gas recorded" is not "zero gas paid".** `nativeGasOf` returns
+   `undefined` when the row recorded none, and callers keep their own `?? 0`, so
+   a receipt-less row is still distinguishable from a measured zero.
+4. **A blanket rename of the stored field would have been an incident**, and was
+   not done: 16k+ permanent rows, Convex validates a whole document on write,
+   and the terminal reads the row documents directly. Instead:
+   - the schema declares `amountNative` / `gasUsedNative` (optional) next to the
+     legacy `amountBnb` / `gasUsedBnb` (now optional, frozen archive);
+   - every new row is written under the native names;
+   - `listExecutions` normalizes the read **once** and echoes the legacy names
+     populated, so a page bundle built before the rename keeps printing real
+     numbers instead of `NaN` while it is still open in a tab;
+   - both public entry points (`recordExecution`, `serverAutoExecution`) accept
+     the legacy argument name and resolve it through `resolveNativeAmount`,
+     which **throws** rather than record a zero: a missing amount is a caller
+     bug, never a trade.
+5. **The archive is deliberately not migrated.** A rewrite of every permanent
+   row buys a reader nothing the fallback does not already do, and it cannot be
+   verified from here (no deploy). Both names stay declared until somebody
+   chooses to spend that migration; the recipe is in the follow-ups.
+6. **Found, still open:** the same misnomer family elsewhere — `payoutBnb` on
+   these very rows, the `profitBnb` accumulators in `History.tsx`,
+   `routeProfitBnb`, `reversedSol`. Renaming the payout field is its own round
+   (it is persisted on the same rows and read by the payout counters).
+
+### Changes
+
+- `src/lib/native-amount.ts` (new): `NativeAmountRow`, `nativeAmountOf`,
+  `nativeGasOf` — the two names, one place.
+- `src/convex/schema.ts`: `executions.amountNative` / `gasUsedNative` declared
+  for new rows; the legacy pair declared and documented as a frozen archive
+  (kept because stored documents still carry them).
+- `src/convex/terminal.ts`: every read folds through the accessors; the PnL row
+  type accepts both names; `listExecutions` normalizes and echoes;
+  `recordExecution` / `serverAutoExecution` accept the legacy argument;
+  `resolveNativeAmount` is the one resolver.
+- `src/lib/telegram.ts`: `DayMetricsRow` reads both names and folds through the
+  accessors; `TradeAlertInput.amountNative`.
+- `src/lib/chain.ts`, `src/lib/swap-executor.ts`: `gasUsedNative` on the receipt
+  types; `computeGasUsedBnb` → `computeGasUsedNative` (wei → the chain's native
+  unit; it was never BNB-specific).
+- Pages (`Scanner`, `SolScanner`, `Sniper`, `SolSniper`, `Overview`,
+  `SolOverview`, `History`, `SolHistory`, `Bot`, `SolBot`, `Contract`),
+  `telegramBot.ts`, `history-analytics.ts`, `use-telegram-alerts.ts`,
+  `EnginePulse.tsx`: the field names follow.
+- `src/convex/__tests__/retention-backfill.test.ts`: an archive ledger (rows
+  with only `amountBnb` / `gasUsedBnb`) folds to exactly the same per-chain map.
+- `src/lib/__tests__/telegram.test.ts`: an archive row counts on the day board
+  and its gas is deducted.
+- `TELEGRAM.md`: the field names and the archive fallback are documented.
+
+### Checks
+
+- `bun run typecheck` — 0
+- `bun test` — 923 pass / 0 fail (75 files)
+- `bunx eslint` on the changed files — no finding mentions the renamed fields.
+  78 findings remain in the page components (react-hooks `refs` / `deps` /
+  `set-state-in-effect`, unused vars); they are pre-existing and this round only
+  changed identifiers in those files.
+- Nothing deployed; no production data written; `shiny-bulldog-311` untouched.
+  The rename is a compile-level change for the frontend: no page was opened in a
+  browser this round, so the boards are verified by typecheck and the pure
+  formatter/fold tests only.
+
+### Follow-ups
+
+1. `payoutBnb` → `payoutNative` (same rows, same misnomer) in its own round.
+2. If the archive column should ever disappear: one bounded migration patches
+   `amountNative` / `gasUsedNative` from the legacy pair on rows that lack it
+   (cursor by `by_ts`, ~500 rows per sweep run), then deletes the legacy
+   entries from `schema.ts` after one sweep reports no rows left. Not started —
+   the fallback costs one `??`.
+3. `profitBnb` accumulators (`History.tsx`) and `routeProfitBnb` still name BNB
+   in code that groups by chain.
+4. Deploy still blocked by the Convex free-plan function limit; the webhook
+   needs re-registering after a deploy.
+5. Push still needs a token with Contents: write.

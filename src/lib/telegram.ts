@@ -15,6 +15,8 @@
  * operator's email — never to Telegram.
  */
 
+import { nativeAmountOf, nativeGasOf } from "./native-amount";
+
 // ---------------------------------------------------------------------------
 // Channel policy
 // ---------------------------------------------------------------------------
@@ -76,7 +78,7 @@ export function buildTelegramPayload(
 export interface TradeAlertInput {
   /** "operator" | "subscriber" — which account executed the trade. */
   role: string;
-  amountBnb: number;
+  amountNative: number;
   symbol: string;
   label: string;
   lender: string | null | undefined;
@@ -155,7 +157,7 @@ export function buildTradeAlert(input: TradeAlertInput): TradeAlert {
   const latencyPart = fmtSignLatency(input.signingLatencyMs);
   const latencySuffix = latencyPart ? ` · ${latencyPart}` : "";
   return {
-    title: `${sim ? "SIM trade — paper fill" : "Trade executed"} · ${input.role} · +${input.amountBnb.toFixed(4)} ${input.symbol}${latencySuffix}`,
+    title: `${sim ? "SIM trade — paper fill" : "Trade executed"} · ${input.role} · +${input.amountNative.toFixed(4)} ${input.symbol}${latencySuffix}`,
     body: `${input.label}${lenderPart} · +${input.profitPct.toFixed(2)}% · ${input.network} · earnings +${input.earnings.toFixed(4)} ${input.symbol}${txPart}${simPart}${latencySuffix}`,
   };
 }
@@ -302,7 +304,7 @@ export interface FleetMetrics {
   pnlByChainToday?: Record<string, { live: number; paper: number }>;
   /**
    * REAL gas paid today per chain, read from the on-chain receipts of live
-   * rows (`gasUsedBnb`). A reverted live tx still paid it; paper rows pay
+   * rows (`gasUsedNative`). A reverted live tx still paid it; paper rows pay
    * none and are never counted here.
    */
   gasByChainToday?: Record<string, number>;
@@ -462,8 +464,13 @@ export interface DayMetricsRow {
   ts?: number;
   txHash?: string | null;
   chain?: string | null;
-  amountBnb: number;
+  /** Amount in the row's own chain unit (see native-amount.ts). */
+  amountNative?: number;
+  /** LEGACY archive name for `amountNative` — fallback only. */
+  amountBnb?: number;
   /** REAL gas paid, as read from the receipt of a live row. */
+  gasUsedNative?: number | null;
+  /** LEGACY archive name for `gasUsedNative` — fallback only. */
   gasUsedBnb?: number | null;
 }
 
@@ -539,7 +546,7 @@ export function foldDayMetrics(
     // Gas is paid by any row that reached a chain — success or revert. It is
     // only real (receipt) gas on a live row; a paper row's simulated gas is
     // not money and is never counted.
-    const gas = live ? Math.max(0, row.gasUsedBnb ?? 0) : 0;
+    const gas = live ? Math.max(0, nativeGasOf(row) ?? 0) : 0;
     if (gas > 0) {
       out.liveGasToday += gas;
       out.gasByChainToday[chain] = (out.gasByChainToday[chain] ?? 0) + gas;
@@ -551,17 +558,18 @@ export function foldDayMetrics(
     if (row.status !== "success") continue;
     out.successesToday += 1;
     const bucket = (out.pnlByChainToday[chain] ??= { live: 0, paper: 0 });
+    const amount = nativeAmountOf(row);
     if (live) {
       out.liveWinsToday += 1;
-      out.livePnlToday += row.amountBnb;
-      bucket.live += row.amountBnb;
+      out.livePnlToday += amount;
+      bucket.live += amount;
       // Net is live money only: a paper win is a model outcome, not earnings.
       out.netPnlByChainToday[chain] =
-        (out.netPnlByChainToday[chain] ?? 0) + row.amountBnb;
+        (out.netPnlByChainToday[chain] ?? 0) + amount;
     } else {
       out.paperWinsToday += 1;
-      out.paperPnlToday += row.amountBnb;
-      bucket.paper += row.amountBnb;
+      out.paperPnlToday += amount;
+      bucket.paper += amount;
     }
   }
   out.livePnlToday = roundPnl(out.livePnlToday);

@@ -482,7 +482,7 @@ export default function Scanner() {
         // Paper gain = loanSize × pct/100 → recover the exact loan size used.
         loanSizeBnb:
           e.profitPct > 0
-            ? Math.round(((e.amountBnb * 100) / e.profitPct) * 1e4) / 1e4
+            ? Math.round(((e.amountNative * 100) / e.profitPct) * 1e4) / 1e4
             : 0,
         // The trail stores the full leg label; the loan asset is its head.
         loanAsset: legs[0] ?? chain.quoteSymbol,
@@ -984,7 +984,7 @@ export default function Scanner() {
         await recordExecution({
           label: routeLabel(route),
           profitPct: route.profitPct,
-          amountBnb: gain,
+          amountNative: gain,
           status: "success",
           lender: route.lender,
           dexes: route.dexes.join(" → "),
@@ -993,7 +993,7 @@ export default function Scanner() {
           txHash,
           chainId: txChain.chainId,
           method: route.method,
-          gasUsedBnb: receipt.gasUsedBnb,
+          gasUsedNative: receipt.gasUsedNative,
           signingLatencyMs: manualSignMs,          });
           addScannerEvent("flash_confirmed", `Flash-loan confirmed: ${routeLabel(route)} +${route.profitPct.toFixed(2)}%`, {
             symbol: route.legs[2],
@@ -1014,7 +1014,7 @@ export default function Scanner() {
         await recordExecution({
           label: routeLabel(route),
           profitPct: route.profitPct,
-          amountBnb: 0,
+          amountNative: 0,
           status: "failed",
           lender: route.lender,
           dexes: route.dexes.join(" → "),
@@ -1022,7 +1022,7 @@ export default function Scanner() {
           txHash,
           chainId: txChain.chainId,
           method: route.method,
-          gasUsedBnb: receipt.gasUsedBnb,          });
+          gasUsedNative: receipt.gasUsedNative,          });
           addScannerEvent("flash_failed", `Flash-loan reverted: ${routeLabel(route)}`, {
             symbol: route.legs[2],
             spreadPct: route.profitPct,
@@ -1068,7 +1068,7 @@ export default function Scanner() {
     if (netAfterCosts === null) {      await recordExecution({
         label,
         profitPct: route.profitPct,
-        amountBnb: 0,
+        amountNative: 0,
         status: "below_floor",
         lender: route.lender,
         dexes: route.dexes.join(" → "),
@@ -1096,7 +1096,7 @@ export default function Scanner() {
       await recordExecution({
         label,
         profitPct: route.profitPct,
-        amountBnb: 0,
+        amountNative: 0,
         status: "blocked",
         lender: route.lender,
         dexes: route.dexes.join(" → "),
@@ -1118,7 +1118,7 @@ export default function Scanner() {
       await recordExecution({
         label,
         profitPct: route.profitPct,
-        amountBnb: 0,
+        amountNative: 0,
         status: "below_floor",
         lender: route.lender,
         dexes: route.dexes.join(" → "),
@@ -1135,7 +1135,7 @@ export default function Scanner() {
     await recordExecution({
       label,
       profitPct: route.profitPct,
-      amountBnb: gain,
+      amountNative: gain,
       status: "success",
       lender: route.lender,
       dexes: route.dexes.join(" → "),
@@ -1478,7 +1478,7 @@ export default function Scanner() {
         await recordExecution({
           label: `ARB ${route.symbol} (${route.method})`,
           profitPct: route.spreadPct,
-          amountBnb: gain,
+          amountNative: gain,
           status: "success",
           lender: feed.lender,
           dexes: route.dexes.join(" → "),
@@ -1486,7 +1486,7 @@ export default function Scanner() {
           network: isBscChain(chainKey) ? state?.network : chainKey,
           txHash,
           chainId: (isBscChain(chainKey) ? BNB_NETWORKS[networkKey] : networkInfoFor(chainKey, networkKey)).chainId,
-          gasUsedBnb: receipt.gasUsedBnb,
+          gasUsedNative: receipt.gasUsedNative,
           signingLatencyMs: arbSignMs,
           method: "statistical",
         });
@@ -1507,14 +1507,14 @@ export default function Scanner() {
         await recordExecution({
           label: `ARB ${route.symbol} (${route.method})`,
           profitPct: route.spreadPct,
-          amountBnb: 0,
+          amountNative: 0,
           status: "failed",
           lender: feed.lender,
           dexes: route.dexes.join(" → "),
           network: isBscChain(chainKey) ? state?.network : chainKey,
           txHash,
           chainId: (isBscChain(chainKey) ? BNB_NETWORKS[networkKey] : networkInfoFor(chainKey, networkKey)).chainId,
-          gasUsedBnb: receipt.gasUsedBnb,
+          gasUsedNative: receipt.gasUsedNative,
           method: "statistical",
         });
         addScannerEvent("flash_failed", `Flash-loan failed: ${route.symbol}`, {

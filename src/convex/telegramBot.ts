@@ -2367,7 +2367,7 @@ export const purgeChatMessages = internalAction({
 export const fanoutTradeAlert = internalAction({
   args: {
     role: v.string(),
-    amountBnb: v.number(),
+    amountNative: v.number(),
     symbol: v.string(),
     label: v.string(),
     lender: v.optional(v.string()),
@@ -2385,7 +2385,7 @@ export const fanoutTradeAlert = internalAction({
     const token = (await resolveBotToken(ctx)) ?? "";
     const text = tradeAlertMessage({
       role: args.role,
-      amount: args.amountBnb,
+      amount: args.amountNative,
       symbol: args.symbol,
       label: args.label,
       lender: args.lender,
@@ -3306,7 +3306,7 @@ export const handleUpdate = internalAction({
         const rows: ExecutionLite[] = execs.rows.map((r) => ({
           label: r.label,
           status: r.status,
-          amountBnb: r.amountBnb,
+          amountNative: r.amountNative,
           profitPct: r.profitPct,
           ts: r.ts,
           ...(r.chain ? { chain: r.chain } : {}),

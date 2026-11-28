@@ -230,7 +230,19 @@ const schema = defineSchema(
       userId: v.id("users"),
       label: v.string(),
       profitPct: v.number(),
-      amountBnb: v.number(),
+      // The row's amount in the chain's OWN native unit — BNB on bsc, SOL on
+      // solana, ETH on ethereum/arbitrum, POL on polygon. Named "native"
+      // because it was named `amountBnb` while SOL rows filled it with SOL,
+      // and every reader that trusted the name summed across units.
+      // Optional only for archive rows written before the rename: they carry
+      // the legacy name below instead (see lib/native-amount.ts).
+      amountNative: v.optional(v.number()),
+      // LEGACY name of `amountNative` — frozen archive, never written by
+      // current code. It stays declared because those permanent ledger rows
+      // still carry it and Convex validates a whole document on write. Read
+      // only through `nativeAmountOf`; not backfilled on purpose (a rewrite
+      // of 16k+ rows buys a reader nothing the fallback does not).
+      amountBnb: v.optional(v.number()),
       status: v.union(
         v.literal("success"),
         v.literal("blocked"),
@@ -249,7 +261,11 @@ const schema = defineSchema(
       chainId: v.optional(v.number()),
       // private relay that carried the broadcast (undefined = public RPC path)
       relay: v.optional(v.string()),
-      // real gas actually paid by the on-chain tx (from the receipt)
+      // real gas actually paid by the on-chain tx (from the receipt), in the
+      // same chain's native unit as `amountNative`
+      gasUsedNative: v.optional(v.number()),
+      // LEGACY name of `gasUsedNative` — archive rows only, read through
+      // `nativeGasOf` (lib/native-amount.ts).
       gasUsedBnb: v.optional(v.number()),
       // REAL measured wall-clock cost of the local signing call (ms) — from
       // performance.now() around account.signTransaction in the production

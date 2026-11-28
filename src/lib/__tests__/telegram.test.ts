@@ -116,7 +116,7 @@ describe("buildTelegramPayload — exact Bot API body", () => {
 describe("buildTradeAlert — flash-loan trade + earnings message", () => {
   const base = {
     role: "operator",
-    amountBnb: 0.125,
+    amountNative: 0.125,
     symbol: "BNB",
     label: "USDT→BUSD→BNB route",
     lender: "Aave",
@@ -138,7 +138,7 @@ describe("buildTradeAlert — flash-loan trade + earnings message", () => {
   });
 
   test("formats the earnings value it is given (payout vs amount decided at the call site)", () => {
-    // The backend picks earnings = payout > 0 ? payout : amountBnb before
+    // The backend picks earnings = payout > 0 ? payout : amountNative before
     // calling this builder; the builder formats exactly that number.
     const alert = buildTradeAlert({ ...base, earnings: 0 });
     expect(alert.body).toContain("earnings +0.0000 BNB");
@@ -524,11 +524,11 @@ describe("buildSignalMessage — the session dashboard delivered to the channel"
 
 describe("foldDayMetrics — the day counters the board is built from", () => {
   const ROWS: DayMetricsRow[] = [
-    { status: "success", txHash: "0xabc", chain: "bsc", amountBnb: 0.04 },
-    { status: "success", txHash: "sim-12ms-2rpc", chain: "solana", amountBnb: 0.0575 },
-    { status: "failed", txHash: "0xdef", chain: "bsc", amountBnb: 0 },
-    { status: "blocked", chain: "bsc", amountBnb: 0 },
-    { status: "below_floor", chain: "solana", amountBnb: 0 },
+    { status: "success", txHash: "0xabc", chain: "bsc", amountNative: 0.04 },
+    { status: "success", txHash: "sim-12ms-2rpc", chain: "solana", amountNative: 0.0575 },
+    { status: "failed", txHash: "0xdef", chain: "bsc", amountNative: 0 },
+    { status: "blocked", chain: "bsc", amountNative: 0 },
+    { status: "below_floor", chain: "solana", amountNative: 0 },
   ];
 
   test("Blocked and below-floor attempts are blocked runs, not executions", () => {
@@ -560,7 +560,7 @@ describe("foldDayMetrics — the day counters the board is built from", () => {
 
   test("A failed row is a loss, not a win, and earns nothing", () => {
     const day = foldDayMetrics([
-      { status: "failed", txHash: "0xdef", chain: "bsc", amountBnb: 1 },
+      { status: "failed", txHash: "0xdef", chain: "bsc", amountNative: 1 },
     ]);
     expect(day.executionsToday).toBe(1);
     expect(day.successesToday).toBe(0);
@@ -569,9 +569,9 @@ describe("foldDayMetrics — the day counters the board is built from", () => {
 
   test("Real gas is deducted from net PnL on live rows only", () => {
     const day = foldDayMetrics([
-      { status: "success", txHash: "0xabc", chain: "bsc", amountBnb: 0.05, gasUsedBnb: 0.004 },
-      { status: "failed", txHash: "0xdef", chain: "bsc", amountBnb: 0, gasUsedBnb: 0.002 },
-      { status: "success", txHash: "sim-9ms-1rpc", chain: "solana", amountBnb: 0.01, gasUsedBnb: 9 },
+      { status: "success", txHash: "0xabc", chain: "bsc", amountNative: 0.05, gasUsedNative: 0.004 },
+      { status: "failed", txHash: "0xdef", chain: "bsc", amountNative: 0, gasUsedNative: 0.002 },
+      { status: "success", txHash: "sim-9ms-1rpc", chain: "solana", amountNative: 0.01, gasUsedNative: 9 },
     ]);
     expect(day.liveGasToday).toBe(0.006);
     // bsc: 0.05 gross − (0.004 + 0.002) gas; the paper row's 9 is not money.
@@ -582,10 +582,21 @@ describe("foldDayMetrics — the day counters the board is built from", () => {
 
   test("A gas-only chain keeps its bucket so the loss is visible", () => {
     const day = foldDayMetrics([
-      { status: "failed", txHash: "0xdef", chain: "solana", amountBnb: 0, gasUsedBnb: 0.002 },
+      { status: "failed", txHash: "0xdef", chain: "solana", amountNative: 0, gasUsedNative: 0.002 },
     ]);
     expect(day.pnlByChainToday).toEqual({ solana: { live: 0, paper: 0 } });
     expect(day.netPnlByChainToday).toEqual({ solana: -0.002 });
+  });
+
+  test("An archive row written under the legacy BNB field names counts the same", () => {
+    // Rows recorded before the Round 62 rename still carry `amountBnb` /
+    // `gasUsedBnb` in the database. The board must fold them, not read 0.
+    const day = foldDayMetrics([
+      { status: "success", txHash: "0xold", chain: "bsc", amountBnb: 0.02, gasUsedBnb: 0.003 },
+    ]);
+    expect(day.livePnlToday).toBeCloseTo(0.02);
+    expect(day.liveGasToday).toBeCloseTo(0.003);
+    expect(day.netPnlByChainToday).toEqual({ bsc: 0.017 });
   });
 
   test("Native units are explicit and unknown chains carry none", () => {

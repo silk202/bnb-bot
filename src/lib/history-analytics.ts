@@ -34,7 +34,7 @@ export interface HistoryRow {
   ts: number;
   label: string;
   status: string;
-  amountBnb: number;
+  amountNative: number;
   profitPct: number;
   relay?: string | null;
   txHash?: string | null;
@@ -128,7 +128,7 @@ export function buildHistoryCsv(
       e.status,
       e.lender ?? "",
       e.dexes ?? "",
-      e.amountBnb.toFixed(6),
+      e.amountNative.toFixed(6),
       e.profitPct.toFixed(4),
       e.relay ?? "",
       e.txHash ?? "",

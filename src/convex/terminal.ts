@@ -1,6 +1,7 @@
 import { v } from "convex/values";
 import { httpAction } from "./_generated/server";
 import { classifyExecutionMethod } from "../lib/execution-method";
+import { nativeAmountOf, nativeGasOf } from "../lib/native-amount";
 import { gateSolRailWrite } from "./rail_gate";
 import { type Doc, type Id } from "./_generated/dataModel";
 import { internal } from "./_generated/api";
@@ -863,7 +864,7 @@ export const botListExecutions = internalQuery({
     if (!state) {
       return {
         rows: [] as Array<{
-          label: string; status: string; amountBnb: number; profitPct: number;
+          label: string; status: string; amountNative: number; profitPct: number;
           ts: number; chain: string | null; txHash: string | null;
         }>,
         liveTotal: 0,
@@ -885,7 +886,7 @@ export const botListExecutions = internalQuery({
         rows: recentRows.map((r) => ({
           label: r.label,
           status: r.status as string,
-          amountBnb: r.amountBnb,
+          amountNative: nativeAmountOf(r),
           profitPct: r.profitPct,
           ts: r.ts,
           chain: r.chain ?? null,
@@ -915,7 +916,7 @@ export const botListExecutions = internalQuery({
       .map((r) => ({
         label: r.label,
         status: r.status as string,
-        amountBnb: r.amountBnb,
+        amountNative: nativeAmountOf(r),
         profitPct: r.profitPct,
         ts: r.ts,
         chain: r.chain ?? null,
@@ -971,8 +972,8 @@ export const botPnlSummary = internalQuery({
     let solGas24h = 0;
     for (const r of recent) {
       if (!r.txHash || r.txHash.startsWith("sim-")) continue; // nothing on-chain
-      const gas = r.gasUsedBnb ?? 0;
-      const profit = r.status === "success" ? r.amountBnb : 0;
+      const gas = nativeGasOf(r) ?? 0;
+      const profit = r.status === "success" ? nativeAmountOf(r) : 0;
       live24h += 1;
       if (r.status === "success") wins24h += 1;
       gross24h += profit;
@@ -1003,7 +1004,7 @@ export const botPnlSummary = internalQuery({
       solNet24h: round6(solGross24h - solGas24h),
       simCount: stats.simCount,
       simWins: stats.simWins,
-      // ONE paper total. A paper fill records its credit in `amountBnb` and
+      // ONE paper total. A paper fill records its credit in `amountNative` and
       // pays no receipt gas, so "gross", "credited" and "net" were the same
       // number under three names and a reader could not tell which was real.
       // Paper PnL is a credit: it is the net, and it is labelled as paper.
@@ -1051,12 +1052,18 @@ type ChainPnlDetail = {
   wins: number;
 };
 
-/** The subset of an executions row the totals math needs. */
+/**
+ * The subset of an executions row the totals math needs. The amount and gas
+ * are read through `nativeAmountOf` / `nativeGasOf`, so an archive row still
+ * carrying the legacy `amountBnb` name folds exactly like a current one.
+ */
 type PnlRowLike = {
   txHash?: string;
   status: string;
-  amountBnb: number;
-  gasUsedBnb?: number;
+  amountNative?: number;
+  amountBnb?: number;
+  gasUsedNative?: number | null;
+  gasUsedBnb?: number | null;
   chain?: string;
 };
 
@@ -1151,12 +1158,12 @@ function foldPnlRow(t: PnlTotals, r: PnlRowLike): void {
     t.simCount += 1;
     if (r.status === "success") {
       t.simWins += 1;
-      t.simNet += r.amountBnb;
+      t.simNet += nativeAmountOf(r);
     }
     return; // nothing on-chain
   }
-  const gas = r.gasUsedBnb ?? 0;
-  const profit = r.status === "success" ? r.amountBnb : 0;
+  const gas = nativeGasOf(r) ?? 0;
+  const profit = r.status === "success" ? nativeAmountOf(r) : 0;
   t.liveCount += 1;
   if (r.status === "success") t.wins += 1;
   t.grossProfit += profit;
@@ -1306,11 +1313,27 @@ export const listExecutions = query({
     // BUDGET (DB I/O): indexed newest-first take — never collect the whole
     // history and sort it in memory (this query is subscribed by the
     // terminal hook AND EnginePulse, so it re-runs on every new execution).
-    return await ctx.db
+    const rows = await ctx.db
       .query("executions")
       .withIndex("by_user_ts", (q) => q.eq("userId", user._id))
       .order("desc")
       .take(take);
+    // Normalize the native amount ONCE, here, for every reader: an archive
+    // row carries `amountBnb`, a current row carries `amountNative`, and no
+    // board should have to know which. The legacy names are echoed back
+    // populated too, so a page bundle built before the rename keeps showing
+    // real numbers instead of NaN while it is still open in a tab.
+    return rows.map((r) => {
+      const amountNative = nativeAmountOf(r);
+      const gasUsedNative = nativeGasOf(r);
+      return {
+        ...r,
+        amountNative,
+        gasUsedNative,
+        amountBnb: amountNative,
+        gasUsedBnb: gasUsedNative,
+      };
+    });
   },
 });
 
@@ -1423,8 +1446,8 @@ export const pnlSummary = query({
     const byChain24h: Record<string, ChainPnlDetail> = {};
     for (const r of recent) {
       if (!r.txHash || r.txHash.startsWith("sim-")) continue; // nothing on-chain
-      const gas = r.gasUsedBnb ?? 0;
-      const profit = r.status === "success" ? r.amountBnb : 0;
+      const gas = nativeGasOf(r) ?? 0;
+      const profit = r.status === "success" ? nativeAmountOf(r) : 0;
       live24h += 1;
       if (r.status === "success") wins24h += 1;
       gross24h += profit;
@@ -1605,7 +1628,7 @@ async function applyExecution(
   args: {
     label: string;
     profitPct: number;
-    amountBnb: number;
+    amountNative: number;
     status: "success" | "blocked" | "below_floor" | "failed";
     lender?: string;
     dexes?: string;
@@ -1613,7 +1636,7 @@ async function applyExecution(
     network?: string;
     txHash?: string;
     chainId?: number;
-    gasUsedBnb?: number;
+    gasUsedNative?: number;
     /** REAL measured signing latency (ms) from the production executor. */
     signingLatencyMs?: number;
     relay?: string;
@@ -1639,14 +1662,14 @@ async function applyExecution(
   );
 
   const isPaper = state.mode === "paper";
-  const payout = isSuccess && state.autoPayout ? Math.max(0, args.payoutBnb ?? args.amountBnb) : 0;
-  const credited = isSuccess && isPaper ? args.amountBnb : 0;
+  const payout = isSuccess && state.autoPayout ? Math.max(0, args.payoutBnb ?? args.amountNative) : 0;
+  const credited = isSuccess && isPaper ? args.amountNative : 0;
 
   await ctx.db.insert("executions", {
     userId: user._id,
     label: args.label,
     profitPct: args.profitPct,
-    amountBnb: args.amountBnb,
+    amountNative: args.amountNative,
     status: args.status as ExecutionStatus,
     ts: now,
     lender: args.lender,
@@ -1656,7 +1679,7 @@ async function applyExecution(
     txHash: args.txHash,
     chainId: args.chainId,
     relay: args.relay,
-    gasUsedBnb: args.gasUsedBnb,
+    gasUsedNative: args.gasUsedNative,
     signingLatencyMs: args.signingLatencyMs,
     chain: args.chain ?? state.chainKey,
     method: args.method,
@@ -1668,8 +1691,8 @@ async function applyExecution(
   await bumpPnlStats(ctx, user._id, {
     txHash: args.txHash,
     status: args.status,
-    amountBnb: args.amountBnb,
-    gasUsedBnb: args.gasUsedBnb,
+    amountNative: args.amountNative,
+    gasUsedNative: args.gasUsedNative,
     chain: args.chain ?? state.chainKey,
   });
 
@@ -1712,7 +1735,7 @@ async function applyExecution(
   // SOL snipe never shows up as "BNB" in the bell.
   const notifSymbol = args.nativeSymbol ?? NATIVE_SYMBOL[args.chain ?? state.chainKey] ?? "BNB";
   const statusTitle: Record<ExecutionStatus, string> = {
-    success: `Executed +${args.amountBnb.toFixed(4)} ${notifSymbol}`,
+    success: `Executed +${args.amountNative.toFixed(4)} ${notifSymbol}`,
     blocked: "MEV guard blocked a route",
     below_floor: "Route below the profit floor",
     failed: "On-chain transaction reverted",
@@ -1740,7 +1763,7 @@ async function applyExecution(
       // An execution can override the native unit (SOL FlashBolt passes
       // "SOL") — otherwise it is derived from the terminal's chain.
       const symbol = args.nativeSymbol ?? NATIVE_SYMBOL[state.chainKey] ?? "BNB";
-      const earnings = payout > 0 ? payout : args.amountBnb;
+      const earnings = payout > 0 ? payout : args.amountNative;
       // PUBLIC CHANNEL GATE: a row without a REAL transaction hash is a paper /
       // simulated fill (a `sim-` pseudo-hash included). It stays in the ledger
       // and is mirrored to the operator's private chats (marked SIM there),
@@ -1748,7 +1771,7 @@ async function applyExecution(
       if (isLiveTxHash(args.txHash)) {
         const { title, body } = buildTradeAlert({
           role,
-          amountBnb: args.amountBnb,
+          amountNative: args.amountNative,
           symbol,
           label: args.label,
           lender: args.lender,
@@ -1770,7 +1793,7 @@ async function applyExecution(
         internal.telegramBot.fanoutTradeAlert,
         {
           role,
-          amountBnb: args.amountBnb,
+          amountNative: args.amountNative,
           symbol,
           label: args.label,
           lender: args.lender,
@@ -1791,11 +1814,35 @@ async function applyExecution(
   return true;
 }
 
+/**
+ * Resolve an execution's amount from its CURRENT native name, falling back to
+ * the legacy `amountBnb` name that a page bundle built before the Round 62
+ * rename still sends. Throws instead of recording a zero: a missing amount is
+ * a caller bug, never a trade.
+ */
+function resolveNativeAmount(args: {
+  amountNative?: number;
+  amountBnb?: number;
+  gasUsedNative?: number | null;
+  gasUsedBnb?: number | null;
+}): { amountNative: number; gasUsedNative: number | undefined } {
+  const amountNative = args.amountNative ?? args.amountBnb;
+  if (amountNative === undefined) {
+    throw new Error(
+      "Execution amount is required (amountNative; amountBnb is the legacy name).",
+    );
+  }
+  return { amountNative, gasUsedNative: nativeGasOf(args) };
+}
+
 export const recordExecution = mutation({
   args: {
     label: v.string(),
     profitPct: v.number(),
-    amountBnb: v.number(),
+    // `amountNative` is the current name; `amountBnb` is accepted for a page
+    // bundle built before the rename and resolved by `resolveNativeAmount`.
+    amountNative: v.optional(v.number()),
+    amountBnb: v.optional(v.number()),
     status: v.union(
       v.literal("success"),
       v.literal("blocked"),
@@ -1808,7 +1855,7 @@ export const recordExecution = mutation({
     network: v.optional(v.string()),
     txHash: v.optional(v.string()),
     chainId: v.optional(v.number()),
-    gasUsedBnb: v.optional(v.number()),
+    gasUsedNative: v.optional(v.number()),
     /** REAL measured signing latency (ms) — undefined when the extension signed. */
     signingLatencyMs: v.optional(v.number()),
     /** Private relay that carried the broadcast (undefined = public RPC path). */
@@ -1823,7 +1870,7 @@ export const recordExecution = mutation({
   handler: async (ctx, args) => {
     const user = await getCurrentUser(ctx);
     if (!user) return null;
-    return applyExecution(ctx, user, args);
+    return applyExecution(ctx, user, { ...args, ...resolveNativeAmount(args) });
   },
 });
 
@@ -2144,7 +2191,7 @@ async function runSolScanBody(
         await ctx.runMutation(internal.terminal.serverAutoExecution, {
           label,
           profitPct: r.profitPct,
-          amountBnb: blocked ? 0 : credit,
+          amountNative: blocked ? 0 : credit,
           status: blocked ? "blocked" : "success",
           lender: r.lender,
           dexes: r.dexes.join("+"),
@@ -2261,7 +2308,7 @@ async function runScanBody(
             await ctx.runMutation(internal.terminal.serverAutoExecution, {
               label,
               profitPct: fr.profitPct,
-              amountBnb: 0,
+              amountNative: 0,
               status: "blocked",
               lender: fr.lender,
               dexes: fr.dexes.join(" → "),
@@ -2275,7 +2322,7 @@ async function runScanBody(
           await ctx.runMutation(internal.terminal.serverAutoExecution, {
             label,
             profitPct: fr.profitPct,
-            amountBnb: routeProfitBnb(fr),
+            amountNative: routeProfitBnb(fr),
             status: "success",
             lender: fr.lender,
             dexes: fr.dexes.join(" → "),
@@ -2448,7 +2495,7 @@ async function runBnbSnipeBody(
         await ctx.runMutation(internal.terminal.serverAutoExecution, {
           label,
           profitPct: gate.fillPct,
-          amountBnb: credit,
+          amountNative: credit,
           status: "success",
           lender: "PancakeSwap routing",
           dexes: "PCS",
@@ -2531,7 +2578,7 @@ async function runSolSnipeBody(
         await ctx.runMutation(internal.terminal.serverAutoExecution, {
           label,
           profitPct: gate.fillPct,
-          amountBnb: credit,
+          amountNative: credit,
           status: "success",
           chain: "solana",
           nativeSymbol: "SOL",
@@ -2556,7 +2603,10 @@ export const serverAutoExecution = internalMutation({
   args: {
     label: v.string(),
     profitPct: v.number(),
-    amountBnb: v.number(),
+    amountNative: v.optional(v.number()),
+    amountBnb: v.optional(v.number()),
+    gasUsedNative: v.optional(v.number()),
+    gasUsedBnb: v.optional(v.number()),
     status: v.union(
       v.literal("success"),
       v.literal("blocked"),
@@ -2574,7 +2624,7 @@ export const serverAutoExecution = internalMutation({
   handler: async (ctx, args) => {
     const user = await operatorUserDoc(ctx);
     if (!user) return { ok: false, reason: "no-operator" };
-    return { ok: await applyExecution(ctx, user, args) };
+    return { ok: await applyExecution(ctx, user, { ...args, ...resolveNativeAmount(args) }) };
   },
 });
 
@@ -2971,8 +3021,8 @@ export const purgeCorruptedSolPaper = mutation({
       await ctx.db.delete(row._id);
       deletedIds.add(row._id);
       removed += 1;
-      reversedSol += row.amountBnb ?? 0;
-      balance -= row.amountBnb ?? 0;
+      reversedSol += nativeAmountOf(row);
+      balance -= nativeAmountOf(row);
       if (row.payoutBnb) {
         reversedPayouts += row.payoutBnb;
         reversedPayoutCount += 1;

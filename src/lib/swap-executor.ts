@@ -787,7 +787,7 @@ export async function waitForRpcReceipt(
   txHash: Hex,
   timeoutMs = 120_000,
   intervalMs = 2_000,
-): Promise<{ status: "success" | "reverted"; txHash: Hex; gasUsedBnb: number; gasPriceGwei: number }> {
+): Promise<{ status: "success" | "reverted"; txHash: Hex; gasUsedNative: number; gasPriceGwei: number }> {
   const start = Date.now();
   while (Date.now() - start < timeoutMs) {
     const receipt = await rpcRequest<Record<string, string> | null>(rpcUrl, "eth_getTransactionReceipt", [txHash]);
@@ -798,7 +798,7 @@ export async function waitForRpcReceipt(
       return {
         status: ok ? "success" : "reverted",
         txHash,
-        gasUsedBnb: Number(gasUsed * effGasPrice) / 1e18,
+        gasUsedNative: Number(gasUsed * effGasPrice) / 1e18,
         gasPriceGwei: Number(effGasPrice) / 1e9,
       };
     }
@@ -863,7 +863,7 @@ export interface BuyResult {
   receivedTokensWei?: bigint;
   /** Real decimals of the token. */
   decimals?: number;
-  gasUsedBnb?: number;
+  gasUsedNative?: number;
   /** Private relay that carried the broadcast (undefined = public RPC path). */
   relay?: string;
   /** True when all relays were in cooldown and the tx fell back to the public RPC. */
@@ -968,7 +968,7 @@ export async function buyToken(params: BuyParams): Promise<BuyResult> {
       ? await waitForRpcReceipt(env.rpcUrl, txHash)
       : await (async () => {
           const r = await waitForFlashLoanReceipt(signer.provider, txHash);
-          return { status: r.status, txHash: r.txHash, gasUsedBnb: r.gasUsedBnb ?? 0 };
+          return { status: r.status, txHash: r.txHash, gasUsedNative: r.gasUsedNative ?? 0 };
         })();
 
   if (receipt.status !== "success") {
@@ -982,7 +982,7 @@ export async function buyToken(params: BuyParams): Promise<BuyResult> {
       relayDegraded,
       status: "reverted",
       quotedTokensWei,
-      gasUsedBnb: receipt.gasUsedBnb,
+      gasUsedNative: receipt.gasUsedNative,
     };
   }
 
@@ -1006,7 +1006,7 @@ export async function buyToken(params: BuyParams): Promise<BuyResult> {
     quotedTokensWei,
     receivedTokensWei,
     decimals,
-    gasUsedBnb: receipt.gasUsedBnb,
+    gasUsedNative: receipt.gasUsedNative,
   };
 }
 
@@ -1041,7 +1041,7 @@ export interface SellResult {
   status?: "success" | "reverted";
   amountInWei?: bigint;
   amountOutMinWei?: bigint;
-  gasUsedBnb?: number;
+  gasUsedNative?: number;
   /** Private relay that carried the broadcast (undefined = public RPC path). */
   relay?: string;
   /** True when all relays were in cooldown and the tx fell back to the public RPC. */
@@ -1125,7 +1125,7 @@ export async function sellToken(params: SellParams): Promise<SellResult> {
         ? await waitForRpcReceipt(env.rpcUrl, approveHash)
         : await (async () => {
             const r = await waitForFlashLoanReceipt(signer.provider, approveHash);
-            return { status: r.status, txHash: r.txHash, gasUsedBnb: r.gasUsedBnb ?? 0 };
+            return { status: r.status, txHash: r.txHash, gasUsedNative: r.gasUsedNative ?? 0 };
           })();
     if (approveReceipt.status !== "success") {
       return { simulationPassed: true, txHash: approveHash, status: "reverted" };
@@ -1177,7 +1177,7 @@ export async function sellToken(params: SellParams): Promise<SellResult> {
       ? await waitForRpcReceipt(env.rpcUrl, txHash)
       : await (async () => {
           const r = await waitForFlashLoanReceipt(signer.provider, txHash);
-          return { status: r.status, txHash: r.txHash, gasUsedBnb: r.gasUsedBnb ?? 0 };
+          return { status: r.status, txHash: r.txHash, gasUsedNative: r.gasUsedNative ?? 0 };
         })();
 
   return {
@@ -1191,7 +1191,7 @@ export async function sellToken(params: SellParams): Promise<SellResult> {
     status: receipt.status,
     amountInWei: amountIn,
     amountOutMinWei: amountOutMin,
-    gasUsedBnb: receipt.gasUsedBnb,
+    gasUsedNative: receipt.gasUsedNative,
   };
 }
 

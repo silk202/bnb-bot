@@ -259,7 +259,7 @@ export default function History() {
       g.total += 1;
       if (e.status === "success") {
         g.success += 1;
-        g.profitBnb += e.amountBnb;
+        g.profitBnb += e.amountNative;
       }
       groups.set(key, g);
     }
@@ -626,7 +626,7 @@ export default function History() {
                             {e.profitPct.toFixed(2)}%
                           </td>
                           <td className="py-3 pr-4 text-right font-mono text-xs text-muted-foreground">
-                            {e.amountBnb.toFixed(4)}
+                            {e.amountNative.toFixed(4)}
                           </td>
                           <td className="py-3 text-right font-mono text-xs">
                             {e.payoutBnb ? (
@@ -715,8 +715,8 @@ export default function History() {
                                           Gas used
                                         </div>
                                         <div className="mt-1 font-mono text-foreground/90">
-                                          {receipt.gasUsedBnb !== undefined
-                                            ? `${receipt.gasUsedBnb.toFixed(6)} BNB`
+                                          {receipt.gasUsedNative !== undefined
+                                            ? `${receipt.gasUsedNative.toFixed(6)} BNB`
                                             : receipt.gasUsed}
                                         </div>
                                       </div>

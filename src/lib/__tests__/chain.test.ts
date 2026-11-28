@@ -11,7 +11,7 @@ import {
   buildDeployData,
   buildExecuteData,
   computeAmountOutMin,
-  computeGasUsedBnb,
+  computeGasUsedNative,
   isAddressLike,
   networkForChainId,
 } from "../chain";
@@ -167,25 +167,25 @@ describe("buildDeployData (one-click deploy payload)", () => {
   });
 });
 
-describe("computeGasUsedBnb (real receipt gas math)", () => {
+describe("computeGasUsedNative (real receipt gas math)", () => {
   test("320,000 gas at 5 gwei costs exactly 0.0016 BNB", () => {
     // 0x4E200 = 320000 gas · 0x12A05F200 = 5,000,000,000 wei (5 gwei)
-    expect(computeGasUsedBnb("0x4E200", "0x12A05F200")).toBeCloseTo(0.0016, 6);
+    expect(computeGasUsedNative("0x4E200", "0x12A05F200")).toBeCloseTo(0.0016, 6);
   });
 
   test("a reverted tx still reports its real gas cost", () => {
     // gasUsed 0x1D4C0 = 120000 · 3 gwei (0xB2D05E00)
-    expect(computeGasUsedBnb("0x1D4C0", "0xB2D05E00")).toBeCloseTo(0.00036, 6);
+    expect(computeGasUsedNative("0x1D4C0", "0xB2D05E00")).toBeCloseTo(0.00036, 6);
   });
 
   test("zero gas or zero price means zero cost", () => {
-    expect(computeGasUsedBnb("0x0", "0x12A05F200")).toBe(0);
-    expect(computeGasUsedBnb("0x4E200", "0x0")).toBe(0);
+    expect(computeGasUsedNative("0x0", "0x12A05F200")).toBe(0);
+    expect(computeGasUsedNative("0x4E200", "0x0")).toBe(0);
   });
 
   test("garbage hex degrades to zero instead of throwing", () => {
-    expect(computeGasUsedBnb("nope", "0x12A05F200")).toBe(0);
-    expect(computeGasUsedBnb("0x4E200", "also-nope")).toBe(0);
+    expect(computeGasUsedNative("nope", "0x12A05F200")).toBe(0);
+    expect(computeGasUsedNative("0x4E200", "also-nope")).toBe(0);
   });
 });
 

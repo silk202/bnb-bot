@@ -1662,7 +1662,7 @@ export function routesMessage(
 export interface ExecutionLite {
   label: string;
   status: string;
-  amountBnb: number;
+  amountNative: number;
   profitPct: number;
   ts: number;
   chain?: string;
@@ -1705,7 +1705,7 @@ export function executionsMessage(
             .slice(0, 12)
             .map(
               (r) =>
-                `${icon(r.status)} ${r.chain === "solana" ? "SOL" : "BNB"} +${r.amountBnb.toFixed(4)} · +${r.profitPct.toFixed(2)}% · ${fmtAgo(r.ts, now)}${r.txHash ? `\n   \`${r.txHash.slice(0, 18)}…\`` : ""}`,
+                `${icon(r.status)} ${r.chain === "solana" ? "SOL" : "BNB"} +${r.amountNative.toFixed(4)} · +${r.profitPct.toFixed(2)}% · ${fmtAgo(r.ts, now)}${r.txHash ? `\n   \`${r.txHash.slice(0, 18)}…\`` : ""}`,
             )
         : [filter === "sim" ? "No SIM executions yet — run the scanner in paper mode." : "No executions yet."]),
     ].join("\n"),

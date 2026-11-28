@@ -154,7 +154,7 @@ export function EnginePulse({ withFillNarration = false }: { withFillNarration?:
     prevExecCountRef.current = list.length;
     for (const ex of fresh) {
       // Real row fields (executions table): status is success | blocked |
-      // below_floor | failed; the credited amount rides amountBnb; the native
+      // below_floor | failed; the credited amount rides amountNative; the native
       // unit follows the row's originating chain (solana rows are SOL).
       const chainLabel = ex.chain === "solana" ? "SOL" : "BNB";
       const sym = ex.chain === "solana" ? "SOL" : "BNB";
@@ -166,7 +166,7 @@ export function EnginePulse({ withFillNarration = false }: { withFillNarration?:
       } else if (ex.status === "success") {
         if (soundEnabled) playSuccess();
         toast.success(`${chainLabel} engine — flash executed`, {
-          description: `+${ex.amountBnb.toFixed(4)} ${sym} · ${ex.label} · profit ${ex.profitPct}%.`,
+          description: `+${ex.amountNative.toFixed(4)} ${sym} · ${ex.label} · profit ${ex.profitPct}%.`,
         });
       } else {
         // blocked (MEV guard) / below_floor (profit floor): honest, quiet.

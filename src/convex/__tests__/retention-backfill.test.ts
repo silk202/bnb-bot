@@ -190,10 +190,10 @@ function legacyStats(userId: string) {
 
 const LIVE_ROWS = [
   // BNB: one win and one reverted tx — the revert still burns 0.02 BNB.
-  { userId: "users:1", ts: NOW - 2 * DAY, chain: "bsc", status: "success", amountBnb: 1, gasUsedBnb: 0.01, txHash: "0xaaa" },
-  { userId: "users:1", ts: NOW - 2 * DAY, chain: "bsc", status: "failed", amountBnb: 0.5, gasUsedBnb: 0.02, txHash: "0xbbb" },
+  { userId: "users:1", ts: NOW - 2 * DAY, chain: "bsc", status: "success", amountNative: 1, gasUsedNative: 0.01, txHash: "0xaaa" },
+  { userId: "users:1", ts: NOW - 2 * DAY, chain: "bsc", status: "failed", amountNative: 0.5, gasUsedNative: 0.02, txHash: "0xbbb" },
   // SOL: +0.4 SOL gross, 0.001 SOL gas.
-  { userId: "users:1", ts: NOW - 3 * DAY, chain: "solana", status: "success", amountBnb: 0.4, gasUsedBnb: 0.001, txHash: "5solsig" },
+  { userId: "users:1", ts: NOW - 3 * DAY, chain: "solana", status: "success", amountNative: 0.4, gasUsedNative: 0.001, txHash: "5solsig" },
 ];
 
 describe("retention — per-chain lifetime backfill", () => {
@@ -205,7 +205,7 @@ describe("retention — per-chain lifetime backfill", () => {
         ...LIVE_ROWS,
         // Old paper row: the sweep prunes it (30-day window) and must keep the
         // already-folded SIM totals untouched.
-        { userId: "users:1", ts: NOW - 40 * DAY, chain: "solana", status: "success", amountBnb: 5, txHash: "sim-1" },
+        { userId: "users:1", ts: NOW - 40 * DAY, chain: "solana", status: "success", amountNative: 5, txHash: "sim-1" },
       ],
     });
 
@@ -266,6 +266,30 @@ describe("retention — per-chain lifetime backfill", () => {
     const again = await runSweep(ctx);
     expect(again.pnlByChainLegacyStripped).toBe(0);
     expect(again.pnlByChainBackfilled).toBe(0);
+  });
+
+  test("archive rows still carrying the legacy BNB field names fold identically", async () => {
+    // The persisted rows written before the Round 62 rename carry `amountBnb`
+    // / `gasUsedBnb`. They are read through one fallback, so the fold must
+    // produce exactly the same map as the current names do.
+    const ctx = makeCtx({
+      terminalStates: [{ userId: "users:1", lifetimePnl: 0 }],
+      pnlStats: [legacyStats("users:1")],
+      executions: [
+        { userId: "users:1", ts: NOW - 2 * DAY, chain: "bsc", status: "success", amountBnb: 1, gasUsedBnb: 0.01, txHash: "0xaaa" },
+        { userId: "users:1", ts: NOW - 2 * DAY, chain: "bsc", status: "failed", amountBnb: 0.5, gasUsedBnb: 0.02, txHash: "0xbbb" },
+        { userId: "users:1", ts: NOW - 3 * DAY, chain: "solana", status: "success", amountBnb: 0.4, gasUsedBnb: 0.001, txHash: "5solsig" },
+      ],
+    });
+
+    const result = await runSweep(ctx);
+
+    expect(result.pnlByChainBackfilled).toBe(1);
+    const stats = ctx.db.rows("pnlStats")[0];
+    expect(stats.byChainDetail).toEqual({
+      bsc: { gross: 1, gas: 0.03, live: 2, wins: 1 },
+      solana: { gross: 0.4, gas: 0.001, live: 1, wins: 1 },
+    });
   });
 
   test("a doc that only carries the legacy net map is still backfilled", async () => {

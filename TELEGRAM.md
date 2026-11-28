@@ -200,9 +200,14 @@ The channel is a record, so every post states what really happened:
   `arbitrum`) and printed as its own figure; the totals are never added into
   one currency. A chain the board cannot name keeps its amount but carries no unit,
   and a snapshot without per-chain buckets prints no currency at all instead of
-  the old mixed sum labelled `BNB`.
+  the old mixed sum labelled `BNB`. The persisted field names say the same thing:
+  an execution row stores `amountNative` / `gasUsedNative` (its amount and gas in
+  its own chain's unit), never a chain-specific name. Rows written before that
+  rename still carry the old `amountBnb` / `gasUsedBnb` names as a frozen
+  archive, and every reader resolves both through `lib/native-amount.ts`.
 - **Net, not gross.** The headline today figure is each chain's LIVE gross minus
-  the gas its receipts recorded (`gasUsedBnb`), so a reverted tx counts as the
+  the gas its receipts recorded (`gasUsedNative` — the row's gas in that chain's
+  own unit), so a reverted tx counts as the
   gas it burned and a paper fill — whose simulated gas is not money — adds
   nothing. The board prints the gross and gas beside the net (`+0.0320 BNB net of
   gas (bsc · gross +0.0421 · gas −0.0080 · live +0.0400 · paper +0.0021)`), and

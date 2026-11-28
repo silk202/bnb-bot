@@ -15,7 +15,7 @@ function row(overrides: Partial<Row> = {}): Row {
     ts: T0,
     label: "USDC→WBNB→CAKE",
     status: "success",
-    amountBnb: 0.5,
+    amountNative: 0.5,
     profitPct: 0.42,
     ...overrides,
   };
