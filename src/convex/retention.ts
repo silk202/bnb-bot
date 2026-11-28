@@ -39,7 +39,7 @@
 
 import { v } from "convex/values";
 import { internalMutation } from "./_generated/server";
-import { foldAllPnlRows, writePnlStats } from "./terminal";
+import { backfillUserPnlByChain, foldAllPnlRows, writePnlStats } from "./terminal";
 
 const DAY_MS = 86_400_000;
 const NOTIFICATIONS_KEEP_MS = 30 * DAY_MS;
@@ -66,6 +66,12 @@ const MAX_BUCKET_DELETES = 200;
 const MAX_TTS_DELETES = 150;
 const MAX_COPIER_DELETES = 400;
 const MAX_TRACKED_MESSAGE_DELETES = 400;
+// Per-chain lifetime backfill — a stats doc that predates the map needs one
+// full-history fold, so only a few users per run pay for it. The scan is
+// ordered oldest-first and filled docs are skipped for free, so a backlog
+// drains over consecutive sweeps (144 runs/day) without a burst of reads.
+const MAX_PNL_BACKFILL_SCAN = 200;
+const MAX_PNL_BACKFILL = 3;
 
 export const applyDailyRetention = internalMutation({
   args: {},
@@ -188,16 +194,32 @@ export const applyDailyRetention = internalMutation({
       .take(MAX_TRACKED_MESSAGE_DELETES);
     for (const m of staleTracked) await ctx.db.delete(m._id);
 
+    // ── 9) Per-chain lifetime map — filled once, by the sweep that prunes ──
+    // A `pnlStats` doc written before `byChain` existed has no exact per-chain
+    // lifetime figure, so every board has to fall back to a cross-chain scalar.
+    // The map is folded from LIVE rows only (paper is what this sweep deletes),
+    // so retention is the right place to fill it: no user action, no
+    // UI-triggered mutation, and one point read per doc on every later run.
+    const statsRows = await ctx.db.query("pnlStats").take(MAX_PNL_BACKFILL_SCAN);
+    let pnlBackfilled = 0;
+    for (const row of statsRows) {
+      if (pnlBackfilled >= MAX_PNL_BACKFILL) break;
+      if (row.byChain !== undefined) continue;
+      const res = await backfillUserPnlByChain(ctx, row.userId);
+      if (res.backfilled) pnlBackfilled += 1;
+    }
+
     return {
       notifications: oldNotifs.length,
       executionsPaper: execsDeleted,
+      pnlByChainBackfilled: pnlBackfilled,
       telegramSignals: oldSignals.length,
       operatorCodes: codesDeleted,
       rateLimits: bucketsDeleted,
       ttsCache: ttsDeleted,
       copierSignals: staleCopier.length,
       telegramBotMessages: staleTracked.length,
-      scanned: { expiredExecutions: expired.length, codes: codes.length, buckets: buckets.length, tts: ttsAll.length },
+      scanned: { expiredExecutions: expired.length, codes: codes.length, buckets: buckets.length, tts: ttsAll.length, pnlStats: statsRows.length },
     };
   },
 });

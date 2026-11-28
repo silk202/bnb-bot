@@ -1355,13 +1355,20 @@ export interface TerminalStateLite {
 
 /**
  * One terminal's lifetime PnL, unit-labelled. With the live per-chain map the
- * card shows its OWN chain's figure in that chain's unit; without it the scalar
- * is labelled for what it is — a sum across chains, not one currency.
+ * card shows its OWN chain's figure in that chain's unit; a chain that has no
+ * live execution has no lifetime figure at all, so it prints a dash instead of
+ * a manufactured `+0.0000`. Without the map the scalar is labelled for what it
+ * is — a sum across chains, not one currency.
  */
-function chainLifetime(s: TerminalStateLite, chain: string): string {
+export function chainLifetime(
+  s: Pick<TerminalStateLite, "lifetimePnl" | "lifetimePnlByChain">,
+  chain: string,
+): string {
   if (s.lifetimePnlByChain) {
+    const net = s.lifetimePnlByChain[chain];
+    if (net === undefined) return "—";
     const unit = nativeUnitForChain(chain);
-    return `${fmtSignedNum(s.lifetimePnlByChain[chain] ?? 0)}${unit ? ` ${unit}` : ""}`;
+    return `${fmtSignedNum(net)}${unit ? ` ${unit}` : ""}`;
   }
   return `${fmtSignedNum(s.lifetimePnl)} (all chains, mixed units)`;
 }

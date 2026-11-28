@@ -55,6 +55,11 @@ export default function Bot() {
   const cadence = state?.cadence ?? 15;
   const chainKey = state?.chainKey ?? "bsc";
   const chain = CHAIN_INFO[chainKey];
+  // THIS chain's lifetime figure (live fills, net of gas) from the materialized
+  // per-chain map. `netPnl` sums every live chain — SOL included — so it cannot
+  // be labelled with one ticker; and a chain with no live fill has no figure at
+  // all, which is a dash, not a manufactured `+0.0000`.
+  const chainNet = pnlSummary?.byChain?.[chainKey];
   const networkKey: NetworkKey =
     state?.network === "testnet" ? "testnet" : "mainnet";
   // The arm this page's live mode depends on, graded by the same module the
@@ -410,11 +415,14 @@ export default function Bot() {
               { icon: <Radio className="size-4" />, value: String(state?.openOpportunities ?? 0), label: "open routes" },
               {
                 icon: <TrendingUp className="size-4" />,
-                // Unit-labelled and single-family: the live EVM net of gas (the
-                // same figure as the Cumulative P&L card below). The state's
-                // `lifetimePnl` scalar is never shown here — it can hold both
-                // BNB and SOL, so it is not a currency.
-                value: `${(pnlSummary?.netPnl ?? 0) >= 0 ? "+" : "−"}${Math.abs(pnlSummary?.netPnl ?? 0).toFixed(4)} ${chain.nativeSymbol}`,
+                // Single-family and unit-correct: this chain's live net of gas
+                // from the per-chain map. The state's `lifetimePnl` scalar is
+                // never shown here — it can hold both BNB and SOL — and an
+                // absent chain entry is a dash, never a fake zero.
+                value:
+                  chainNet === undefined
+                    ? "—"
+                    : `${chainNet >= 0 ? "+" : "−"}${Math.abs(chainNet).toFixed(4)} ${chain.nativeSymbol}`,
                 label: "lifetime PnL · live net",
               },
               { icon: <Activity className="size-4" />, value: String(state?.executionsToday ?? 0), label: "trades today" },

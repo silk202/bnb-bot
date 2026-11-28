@@ -20,6 +20,7 @@ import {
   type SessionDef,
 } from "../telegram";
 import {
+  chainLifetime,
   enginesMessage,
   mainMenu,
   parseBotCommand,
@@ -446,6 +447,24 @@ describe("buildSignalMessage — the session dashboard delivered to the channel"
       "+3.0000 (all chains, mixed units)",
     );
     expect(fmtLifetimeByChain({}, 0)).toBe("—");
+  });
+
+  test("a chain with no live fill prints a dash, never a manufactured zero", () => {
+    // The map exists, but this chain has no live row in it.
+    expect(
+      chainLifetime({ lifetimePnl: 3, lifetimePnlByChain: { solana: -0.4 } }, "bsc"),
+    ).toBe("—");
+    // A chain whose live rows net to exactly zero still has a real figure.
+    expect(chainLifetime({ lifetimePnl: 0, lifetimePnlByChain: { bsc: 0 } }, "bsc")).toBe(
+      "+0 BNB",
+    );
+    expect(
+      chainLifetime({ lifetimePnl: 0, lifetimePnlByChain: { solana: -0.4 } }, "solana"),
+    ).toBe("−0.4 SOL");
+    // No map at all: the scalar, labelled as the cross-chain sum it is.
+    expect(chainLifetime({ lifetimePnl: 3 }, "bsc")).toBe(
+      "+3 (all chains, mixed units)",
+    );
   });
 
   test("a solana-only day is never labelled BNB", () => {

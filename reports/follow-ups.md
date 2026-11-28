@@ -5378,3 +5378,99 @@ same stats doc meanwhile.
 4. Deploy still blocked by the Convex free-plan function limit; webhook needs
    re-registering; `shiny-bulldog-311` untouched.
 5. Push still needs a token with Contents: write.
+
+## Round 58 — a dash for an empty chain, and the backfill moved into retention
+
+### 1. A chain with no live execution prints `—`
+
+`byChain` only carries a key once that chain has a LIVE row. The bot card used
+`s.lifetimePnlByChain[chain] ?? 0`, so a BNB card on a fleet that has only ever
+filled SOL printed `+0.0000 BNB` — a figure that chain never earned. `?? 0`
+cannot tell "no rows" from "rows that net to zero".
+
+- `chainLifetime` (`src/lib/telegramBot.ts`, now exported and narrowed to
+  `Pick<TerminalStateLite, "lifetimePnl" | "lifetimePnlByChain">`) returns `—`
+  when the map exists and the chain key is absent; a chain whose live rows net
+  to exactly `0` still prints `+0 BNB`, because that zero is real.
+- `pnlSummary` now returns `byChain: stats.byChain ?? null` (the same point read
+  it already did), so the in-app cards can read the same exact figure.
+  `src/pages/terminal/Bot.tsx`'s lifetime tile is now `byChain[chainKey]` with
+  `chain.nativeSymbol` — it previously showed `netPnl`, the ALL-chain live net
+  (SOL included), under one chain's ticker (Round 57 finding 9). No entry → `—`.
+- `src/pages/terminal/SolHistory.tsx` prints `—` when `solLiveCount === 0`
+  instead of `+0.0000 SOL`, and says what the dash means.
+- `fmtLifetimeByChain({}, …)` already printed `—`; the Signals card already
+  prints `— (computed on the next signal)` for a snapshot with no map.
+
+### 2. The backfill runs from the retention sweep, not from a page mount
+
+Round 57 fired `backfillPnlByChain` from the Overview mount: a maintenance
+mutation triggered by whoever happened to open a page. It is now server-side
+and unattended.
+
+- `src/convex/terminal.ts`: the body is `backfillUserPnlByChain(ctx, userId)`
+  (exported helper — point read, early return when the map exists, one exact
+  fold otherwise, then the state scalar is re-mirrored). The public
+  `backfillPnlByChain` mutation stays as the manual repair entry point and now
+  just delegates with the current user.
+- `src/convex/retention.ts`: `applyDailyRetention` gained step 9 — scan
+  `pnlStats` oldest-first (`MAX_PNL_BACKFILL_SCAN = 200`) and fill docs missing
+  the map, capped at `MAX_PNL_BACKFILL = 3` full folds per run. Filled docs cost
+  one point read and are skipped, so a backlog drains over the 10-minute sweeps
+  without a burst of reads. The tally is returned as `pnlByChainBackfilled`.
+  Retention already had every reason to own this: it is the sweep that deletes
+  paper rows, and live rows — the only ones the map folds — are permanent.
+- `src/pages/terminal/Overview.tsx`: the `backfillPnlByChain` mount call is
+  gone (the method backfill stays). No page mount fires a maintenance mutation.
+
+### 3. Review of this round
+
+1. **`?? 0` was the actual bug** — a missing key and a real zero are different
+   facts and now render differently.
+2. **`chainLifetime` was untestable** — it took the whole `TerminalStateLite`;
+   narrowed to the two fields it reads and exported, so the dash is unit-tested.
+3. **`Bot.tsx` used the all-chain `netPnl`** — switching it to `byChain` also
+   closes Round 57 finding 9 for that tile. The Cumulative card below still
+   shows the all-chain figure (finding 10, see follow-ups).
+4. **A card can now read `—` until retention has run once** — honest: the
+   per-chain figure is genuinely unknown until the map is filled, and retention
+   fills it within 10 minutes without anyone opening a page.
+5. **Bounded, not unbounded, maintenance** — 3 folds per sweep, oldest first,
+   so a large backlog cannot turn one cron tick into a burst of full scans.
+6. **The map is still filled for free on the paths that already hold the rows**
+   (cold-start `writePnlStats`, `purgeCorruptedSolPaper`) — retention is the
+   fallback, not the only writer.
+7. **`resetAccount` still zeroes the state scalar but not `pnlStats`** —
+   unchanged (Round 56 finding 7).
+
+### Changes
+
+- `src/convex/terminal.ts`: `backfillUserPnlByChain` helper, delegating
+  mutation, `pnlSummary.byChain`.
+- `src/convex/retention.ts`: step 9 (bounded per-chain backfill), two caps,
+  `pnlByChainBackfilled` in the sweep result.
+- `src/lib/telegramBot.ts`: exported `chainLifetime` with the `—` branch.
+- `src/pages/terminal/{Bot,SolHistory,Overview}.tsx`: per-chain tile with a
+  dash, SOL footer dash, mount backfill removed.
+- `src/lib/__tests__/telegram.test.ts`: empty-chain dash, real zero, SOL figure,
+  no-map scalar.
+- `TELEGRAM.md`: the map is filled by retention; an empty chain prints `—`.
+
+### Checks
+
+- `bun run typecheck` — 0
+- `bun test src/lib/__tests__/telegram.test.ts src/lib/__tests__/telegram-menu.test.ts`
+  — 58 pass / 0 fail
+- `bun run check:telegram-docs` — ok
+- Nothing deployed; no production data touched; `shiny-bulldog-311` untouched.
+
+### Follow-ups
+
+1. `Bot.tsx`'s Cumulative P&L card still prints the all-chain `netPnl` with one
+   chain's ticker; per-chain gross/gas would need new persisted fields (the
+   write spreads `PnlTotals` into the doc), so it is left recorded.
+2. `resetAccount` vs `pnlStats` (unchanged from Round 56).
+3. Rename `amountBnb`/`gasUsedBnb` to native-neutral names.
+4. Deploy still blocked by the Convex free-plan function limit; webhook needs
+   re-registering; `shiny-bulldog-311` untouched.
+5. Push still needs a token with Contents: write.

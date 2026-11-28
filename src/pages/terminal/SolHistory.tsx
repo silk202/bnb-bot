@@ -273,11 +273,13 @@ export default function SolHistory() {
             <p className="mt-4 text-[11px] text-muted-foreground">
               Paper balance {state.balance.toFixed(4)} SOL · live lifetime PnL{" "}
               <span className="font-mono font-semibold text-foreground">
-                {(pnlSummary?.solNetPnl ?? 0) >= 0 ? "+" : "−"}
-                {Math.abs(pnlSummary?.solNetPnl ?? 0).toFixed(4)} SOL
+                {(pnlSummary?.solLiveCount ?? 0) === 0
+                  ? "—"
+                  : `${(pnlSummary?.solNetPnl ?? 0) >= 0 ? "+" : "−"}${Math.abs(pnlSummary?.solNetPnl ?? 0).toFixed(4)} SOL`}
               </span>{" "}
-              (net of gas, live fills only) · the trail is the same honest record
-              the BNB terminal keeps, scoped per chain.
+              (net of gas, live fills only; a dash means no live SOL fill yet) ·
+              the trail is the same honest record the BNB terminal keeps, scoped
+              per chain.
             </p>
           )}
         </CardContent>
