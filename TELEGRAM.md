@@ -221,12 +221,13 @@ The channel is a record, so every post states what really happened:
   and the scalar is left as it is rather than incremented twice. Until then the
   doc's Solana / EVM split is printed as `evm (aggregate)`.
 
-  The same fold writes an ITEMIZED per-chain map (`byChainDetail`: gross, gas,
-  live count, wins), so a terminal card can print one chain's whole arithmetic
-  instead of an all-chain gross/gas/win-rate under one ticker. A doc is only
-  done when both maps exist; until then the card prints `—` and the sweep fills
-  it within ten minutes. The 24 h window is split per chain from the same
-  bounded read, so a chain's last-day line is that chain's own figure.
+  The stored map is ITEMIZED (`byChainDetail`: gross, gas, live count, wins) —
+  the only per-chain map there is — so a terminal card can print one chain's
+  whole arithmetic instead of an all-chain gross/gas/win-rate under one ticker,
+  and net is derived from it (`gross − gas`) rather than kept beside it. A doc
+  is done when it carries that map; until then the card prints `—` and the
+  sweep fills it within ten minutes. The 24 h window is split per chain from
+  the same bounded read, so a chain's last-day line is that chain's own figure.
 
   The state's `terminalStates.lifetimePnl` is a mirror of the same live,
   net-of-gas total; it is one scalar across chains, so it is never printed as a

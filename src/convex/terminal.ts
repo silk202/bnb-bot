@@ -661,7 +661,15 @@ export const botGetState = internalQuery({
     const state = await operatorStateDoc(ctx);
     if (!state) return null;
     const stats = await readPnlStats(ctx, state.userId);
-    return { ...state, lifetimePnlByChain: stats?.byChain ?? null };
+    // The bot boards take a NET figure per chain; the stored map is itemized
+    // (gross / gas / live / wins), so net is derived here instead of being
+    // kept a second time — one map cannot disagree with itself.
+    return {
+      ...state,
+      lifetimePnlByChain: stats?.byChainDetail
+        ? netByChain(stats.byChainDetail)
+        : null,
+    };
   },
 });
 
@@ -939,11 +947,7 @@ export const botPnlSummary = internalQuery({
     // branch here counted it as LIVE).
     const storedStats = await readPnlStats(ctx, state.userId);
     const stats: PnlTotals = storedStats
-      ? {
-          ...storedStats,
-          byChain: storedStats.byChain ?? {},
-          byChainDetail: storedStats.byChainDetail ?? {},
-        }
+      ? { ...storedStats, byChainDetail: storedStats.byChainDetail ?? {} }
       : foldAllPnlRows(
           await ctx.db
             .query("executions")
@@ -1024,17 +1028,15 @@ type PnlTotals = {
   simWins: number;
   simNet: number;
   /**
-   * LIVE PnL per ledger chain, net of the gas its receipts recorded, in that
-   * chain's own native unit. Live rows are never pruned (retention deletes
-   * paper only), so this map is the exact all-time figure and the one place
-   * the EVM total is separated into bsc/ethereum/arbitrum/polygon.
-   */
-  byChain: Record<string, number>;
-  /**
-   * The same split ITEMIZED per chain — gross profit, gas burned, live count
-   * and wins — so a card can show ONE chain's arithmetic. `byChain` alone
-   * carries net only, which forced every panel to borrow the all-chain
-   * gross/gas/win-rate and label the result with one chain's ticker.
+   * THE per-chain map — the only one stored. Gross profit, gas burned, live
+   * count and wins per ledger chain, every figure in that chain's own native
+   * unit, live rows only. Live rows are never pruned (retention deletes paper
+   * only), so the map is the exact all-time figure and the one place the EVM
+   * total is separated into bsc/ethereum/arbitrum/polygon.
+   *
+   * NET per chain is DERIVED (`gross - gas`), never stored beside it: two maps
+   * of one fact can disagree, and every reader has to know which is
+   * authoritative. One map, one truth.
    */
   byChainDetail: Record<string, ChainPnlDetail>;
 };
@@ -1069,33 +1071,8 @@ function emptyPnlTotals(): PnlTotals {
     simCount: 0,
     simWins: 0,
     simNet: 0,
-    byChain: {},
     byChainDetail: {},
   };
-}
-
-/** Merge two per-chain maps without losing either side's chains. */
-function addChainMaps(
-  a: Record<string, number>,
-  b: Record<string, number>,
-): Record<string, number> {
-  const out: Record<string, number> = { ...a };
-  for (const [chain, value] of Object.entries(b)) {
-    out[chain] = (out[chain] ?? 0) + value;
-  }
-  return out;
-}
-
-/** A per-chain map subtracted field by field (purge reversals). */
-function subtractChainMaps(
-  a: Record<string, number>,
-  b: Record<string, number>,
-): Record<string, number> {
-  const out: Record<string, number> = { ...a };
-  for (const [chain, value] of Object.entries(b)) {
-    out[chain] = (out[chain] ?? 0) - value;
-  }
-  return out;
 }
 
 /** Merge two per-chain detail maps field by field. */
@@ -1134,14 +1111,29 @@ function subtractChainDetails(
   return out;
 }
 
+/** One chain's net: the gross it earned minus the gas it burned. */
+function chainNet(d: ChainPnlDetail): number {
+  return Math.round((d.gross - d.gas) * 1e6) / 1e6;
+}
+
+/**
+ * The net figure per chain, derived from the single itemized map — the shape
+ * the bots' `lifetimePnlByChain` and the fleet signal expect.
+ */
+function netByChain(detail: Record<string, ChainPnlDetail>): Record<string, number> {
+  const out: Record<string, number> = {};
+  for (const [chain, d] of Object.entries(detail)) out[chain] = chainNet(d);
+  return out;
+}
+
 /**
  * One scalar over per-chain totals — a SUM ACROSS UNITS. Only for the legacy
  * `terminalStates.lifetimePnl` mirror, which is never rendered as a currency
  * on a fleet that runs more than one chain; every readout uses the map.
  */
-function sumChainTotals(byChain: Record<string, number>): number {
+function sumChainTotals(detail: Record<string, ChainPnlDetail>): number {
   let total = 0;
-  for (const value of Object.values(byChain)) total += value;
+  for (const d of Object.values(detail)) total += d.gross - d.gas;
   return Math.round(total * 1e6) / 1e6;
 }
 
@@ -1168,7 +1160,6 @@ function foldPnlRow(t: PnlTotals, r: PnlRowLike): void {
   t.grossProfit += profit;
   t.gasBurned += gas;
   const chain = r.chain ?? "bsc";
-  t.byChain[chain] = (t.byChain[chain] ?? 0) + profit - gas;
   const detail = t.byChainDetail[chain] ?? { gross: 0, gas: 0, live: 0, wins: 0 };
   t.byChainDetail[chain] = {
     gross: detail.gross + profit,
@@ -1249,17 +1240,11 @@ async function bumpPnlStats(
   }
   const delta = emptyPnlTotals();
   foldPnlRow(delta, row);
-  // `byChain` is only extended when the doc already has it. A doc that
-  // predates the map is filled by the `daily-retention` backfill
+  // The per-chain map is only extended when the doc already has it. A doc that
+  // predates it is filled by the `daily-retention` backfill
   // (`backfillUserPnlByChain`) — maintenance, never this write: a full-history
-  // scan does not belong on the hot path, and a partial map (new rows only)
+  // scan does not belong on the hot path, and a delta-only write from new rows
   // would understate the lifetime total.
-  const chainPatch = existing.byChain
-    ? { byChain: addChainMaps(existing.byChain, delta.byChain) }
-    : {};
-  // The itemized map follows the same rule, per map: a doc that has it gets
-  // the delta, a doc that predates it is left for the retention backfill (a
-  // delta-only write would understate every all-time figure on the card).
   const detailPatch = existing.byChainDetail
     ? { byChainDetail: addChainDetails(existing.byChainDetail, delta.byChainDetail) }
     : {};
@@ -1275,7 +1260,6 @@ async function bumpPnlStats(
     simCount: existing.simCount + delta.simCount,
     simWins: existing.simWins + delta.simWins,
     simNet: existing.simNet + delta.simNet,
-    ...chainPatch,
     ...detailPatch,
     updatedAt: Date.now(),
   });
@@ -1374,8 +1358,8 @@ export const pnlSummary = query({
       simWins: 0,
       simNet: 0,
       // Null until the retention sweep has filled the map: a per-chain figure
-      // that is not known yet must read as unknown, not as zero.
-      byChain: null as Record<string, number> | null,
+      // that is not known yet must read as unknown, not as zero. Net per chain
+      // is derived from it (`gross - gas`) — there is no second map.
       byChainDetail: null as Record<string, ChainPnlDetail> | null,
       // Exact for whatever window was read — empty when no live fill landed.
       byChain24h: {} as Record<string, ChainPnlDetail>,
@@ -1391,22 +1375,17 @@ export const pnlSummary = query({
     // entire executions table (16k+ rows ≈ 6 MB) on every execution write.
     const storedStats = await readPnlStats(ctx, user._id);
     const stats: PnlTotals = storedStats
-      ? {
-          ...storedStats,
-          byChain: storedStats.byChain ?? {},
-          byChainDetail: storedStats.byChainDetail ?? {},
-        }
+      ? { ...storedStats, byChainDetail: storedStats.byChainDetail ?? {} }
       : foldAllPnlRows(
           await ctx.db
             .query("executions")
             .withIndex("by_user", (q) => q.eq("userId", user._id))
             .collect(),
         );
-    // The maps BEFORE the `{}` defaults above: a doc that predates a map has
-    // an UNKNOWN figure (null), which is not the same fact as a known empty
-    // map, and the cards must be able to tell them apart. A cold-start fold
-    // has just read every row, so there the map is exact.
-    const lifetimeByChain = storedStats ? (storedStats.byChain ?? null) : stats.byChain;
+    // The map BEFORE the `{}` default above: a doc that predates it has an
+    // UNKNOWN figure (null), which is not the same fact as a known empty map,
+    // and the cards must be able to tell them apart. A cold-start fold has just
+    // read every row, so there the map is exact.
     const lifetimeDetail = storedStats
       ? (storedStats.byChainDetail ?? null)
       : stats.byChainDetail;
@@ -1480,7 +1459,6 @@ export const pnlSummary = query({
       // Per-chain lifetime figures (live only). Same point read as the totals
       // above; `null` means the doc predates the map and the retention sweep
       // has not filled it yet, so no card may print a chain figure.
-      byChain: lifetimeByChain,
       byChainDetail: lifetimeDetail,
       byChain24h,
     };
@@ -1688,7 +1666,7 @@ async function applyExecution(
   // of accumulating what the old write added — every success, paper fills
   // included, with no gas term at all. The scalar is a SUM ACROSS CHAINS:
   // a state that runs BNB and SOL both mixes units, so no readout presents it
-  // as one currency — the per-chain figures come from `byChain`.
+  // as one currency — the per-chain figures come from `byChainDetail`.
   // With the per-chain map present the scalar is the exact materialized live
   // net. A doc that predates the map is NOT incremented here: its legacy base
   // already contains those very live rows (the old write added every success),
@@ -1696,8 +1674,8 @@ async function applyExecution(
   // until the retention backfill rewrites it from the ledger, and the per-chain
   // boards already read the exact figures from the same doc.
   const statsAfterWrite = await readPnlStats(ctx, user._id);
-  const lifetimePnl = statsAfterWrite?.byChain
-    ? sumChainTotals(statsAfterWrite.byChain)
+  const lifetimePnl = statsAfterWrite?.byChainDetail
+    ? sumChainTotals(statsAfterWrite.byChainDetail)
     : state.lifetimePnl;
 
   await ctx.db.patch(state._id, {
@@ -2898,7 +2876,21 @@ export const disconnectWallet = mutation({
   },
 });
 
-/** Reset the paper account: balance restored, today's counters zeroed. */
+/**
+ * Reset the PAPER account: the practice balance goes back to its starting
+ * stake, and nothing that the ledger owns is cleared.
+ *
+ * The old body zeroed `lifetimePnl`, the payout counters and today's execution
+ * counters as well. None of those are this mutation's to invent: they are
+ * derived from the permanent `executions` ledger, so zeroing them only made the
+ * two disagree — the state scalar read 0 while `pnlStats` (and the Cumulative
+ * card built on it) kept printing the real live total, `payoutsTotal` read 0
+ * while the payout rows still stood in the trail, and the daily counters
+ * dropped to 0 so the next execution wrote "1" over a day that already had
+ * more. The scalar is re-mirrored from the materialized per-chain map instead,
+ * which is exactly what every execution write does, so a reset can never leave
+ * the scalar and the map contradicting each other.
+ */
 export const resetAccount = mutation({
   args: {},
   handler: async (ctx) => {
@@ -2906,15 +2898,14 @@ export const resetAccount = mutation({
     if (!user) return null;
     const state = await getState(ctx, user._id);
     if (!state) return null;
+    const stats = await readPnlStats(ctx, user._id);
     await ctx.db.patch(state._id, {
       balance: DEFAULT_TERMINAL_STATE.balance,
-      lifetimePnl: 0,
-      executionsToday: 0,
-      successesToday: 0,
-      successRate: 0,
-      openOpportunities: DEFAULT_TERMINAL_STATE.openOpportunities,
-      payoutsTotal: 0,
-      payoutsCount: 0,
+      // Mirror, never invent: without a materialized map there is no per-chain
+      // truth to copy, so the scalar is left as it is.
+      ...(stats?.byChainDetail
+        ? { lifetimePnl: sumChainTotals(stats.byChainDetail) }
+        : {}),
     });
     return true;
   },
@@ -3002,26 +2993,22 @@ export const purgeCorruptedSolPaper = mutation({
     // (preserving everything already pruned); when it doesn't (cold start),
     // fold the full history ONCE — at that moment the rows ARE complete.
     const statsRow = await readPnlStats(ctx, user._id);
-    // `byChain` is the live per-chain total. A doc that predates it is filled
-    // here for free — every row is already in memory — with the same result as
-    // `backfillPnlByChain`, without its extra scan.
-    let lifetimeByChain: Record<string, number> | null = null;
+    // `byChainDetail` is the per-chain truth. A doc that predates the map is
+    // filled here for free — every row is already in memory — with the same
+    // result as `backfillPnlByChain`, without its extra scan.
+    let lifetimeDetail: Record<string, ChainPnlDetail> | null = null;
     if (statsRow) {
-      // One full fold covers whichever maps this doc predates — a doc missing
-      // only the itemized map must not pay for a second scan.
-      const fullFold =
-        statsRow.byChain === undefined || statsRow.byChainDetail === undefined
-          ? foldAllPnlRows(rows)
-          : null;
-      const baseByChain = statsRow.byChain ?? fullFold!.byChain;
-      const baseDetail = statsRow.byChainDetail ?? fullFold!.byChainDetail;
+      // One fold covers a doc that predates the map — and only then: a doc that
+      // has it must not pay for a scan (the `??` right side is lazy).
+      const baseDetail =
+        statsRow.byChainDetail ?? foldAllPnlRows(rows).byChainDetail;
       if (removed > 0) {
         const delta = foldAllPnlRows(
           rows.filter((r) => deletedIds.has(r._id)),
         );
         // Only paper rows qualify here, and paper never enters the live map —
         // the subtraction keeps the map exact even if that ever changes.
-        lifetimeByChain = subtractChainMaps(baseByChain, delta.byChain);
+        lifetimeDetail = subtractChainDetails(baseDetail, delta.byChainDetail);
         await ctx.db.patch(statsRow._id, {
           liveCount: statsRow.liveCount - delta.liveCount,
           wins: statsRow.wins - delta.wins,
@@ -3034,18 +3021,13 @@ export const purgeCorruptedSolPaper = mutation({
           simCount: statsRow.simCount - delta.simCount,
           simWins: statsRow.simWins - delta.simWins,
           simNet: statsRow.simNet - delta.simNet,
-          byChain: lifetimeByChain,
-          byChainDetail: subtractChainDetails(baseDetail, delta.byChainDetail),
+          byChainDetail: lifetimeDetail,
           updatedAt: Date.now(),
         });
-      } else if (
-        statsRow.byChain === undefined ||
-        statsRow.byChainDetail === undefined
-      ) {
-        lifetimeByChain = baseByChain;
+      } else if (statsRow.byChainDetail === undefined) {
+        lifetimeDetail = baseDetail;
         await ctx.db.patch(statsRow._id, {
-          byChain: lifetimeByChain,
-          byChainDetail: baseDetail,
+          byChainDetail: lifetimeDetail,
           updatedAt: Date.now(),
         });
         // A filled map is authoritative for the state scalar, and retention
@@ -3054,15 +3036,15 @@ export const purgeCorruptedSolPaper = mutation({
         // paper-inclusive base forever.
         if (state) {
           await ctx.db.patch(state._id, {
-            lifetimePnl: sumChainTotals(lifetimeByChain),
+            lifetimePnl: sumChainTotals(lifetimeDetail),
           });
         }
       } else {
-        lifetimeByChain = baseByChain;
+        lifetimeDetail = baseDetail;
       }
     } else {
       const totals = foldAllPnlRows(rows.filter((r) => !deletedIds.has(r._id)));
-      lifetimeByChain = totals.byChain;
+      lifetimeDetail = totals.byChainDetail;
       await writePnlStats(ctx, user._id, totals);
     }
     if (removed > 0 && state) {
@@ -3071,8 +3053,8 @@ export const purgeCorruptedSolPaper = mutation({
         // The state scalar mirrors the live, net-of-gas totals, so the paper
         // credit the old figure carried is dropped rather than reversed row
         // by row (a purge only deletes paper).
-        lifetimePnl: lifetimeByChain
-          ? sumChainTotals(lifetimeByChain)
+        lifetimePnl: lifetimeDetail
+          ? sumChainTotals(lifetimeDetail)
           : state.lifetimePnl,
         payoutsTotal: Math.round(payoutsTotal * 1e6) / 1e6,
         payoutsCount,
@@ -3118,13 +3100,14 @@ export const backfillExecutionMethods = mutation({
 });
 
 /**
- * Fill ONE user's `pnlStats.byChain` from the LIVE execution rows — the
- * per-chain, net-of-gas lifetime total — and re-mirror the state scalar from
- * it. This is MAINTENANCE, never part of an execution write: the fold scans the
- * whole history once, and the hot path must not pay for that (nor write a
- * partial map that would understate the total). Live rows are never pruned —
- * the retention sweep deletes paper only — so the result is exact, and the call
- * is idempotent: a doc that already carries the map costs one point read.
+ * Fill ONE user's per-chain map (`pnlStats.byChainDetail`) from the LIVE
+ * execution rows — gross, gas, live count and wins per chain — and re-mirror
+ * the state scalar from it. This is MAINTENANCE, never part of an execution
+ * write: the fold scans the whole history once, and the hot path must not pay
+ * for that (nor write a partial map that would understate the total). Live rows
+ * are never pruned — the retention sweep deletes paper only — so the result is
+ * exact, and the call is idempotent: a doc that already carries the map costs
+ * one point read.
  *
  * Driven by the `daily-retention` sweep (retention.ts), so a doc that predates
  * the map is filled without any user action.
@@ -3134,12 +3117,13 @@ export async function backfillUserPnlByChain(
   userId: Id<"users">,
 ): Promise<{ backfilled: boolean; chains: number; liveRows: number }> {
   const existing = await readPnlStats(ctx, userId);
-  // Both maps, together: a doc that carries the net map but predates the
-  // itemized one still has no per-chain gross/gas/win-rate, so it is not done.
-  if (existing?.byChain && existing.byChainDetail) {
+  // One map is the whole test: a doc that carries it is done, whatever else it
+  // used to store. A doc that only carries the LEGACY net map is still not
+  // done — net alone cannot answer a card's gross / gas / win-rate question.
+  if (existing?.byChainDetail) {
     return {
       backfilled: false,
-      chains: Object.keys(existing.byChain).length,
+      chains: Object.keys(existing.byChainDetail).length,
       liveRows: 0,
     };
   }
@@ -3148,10 +3132,8 @@ export async function backfillUserPnlByChain(
     .withIndex("by_user", (q) => q.eq("userId", userId))
     .collect();
   const totals = foldAllPnlRows(rows);
-  const byChain = totals.byChain;
   if (existing) {
     await ctx.db.patch(existing._id, {
-      byChain,
       byChainDetail: totals.byChainDetail,
       updatedAt: Date.now(),
     });
@@ -3160,11 +3142,13 @@ export async function backfillUserPnlByChain(
   }
   const state = await getState(ctx, userId);
   if (state) {
-    await ctx.db.patch(state._id, { lifetimePnl: sumChainTotals(byChain) });
+    await ctx.db.patch(state._id, {
+      lifetimePnl: sumChainTotals(totals.byChainDetail),
+    });
   }
   return {
     backfilled: true,
-    chains: Object.keys(byChain).length,
+    chains: Object.keys(totals.byChainDetail).length,
     liveRows: totals.liveCount,
   };
 }

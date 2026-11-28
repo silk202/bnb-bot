@@ -5592,3 +5592,108 @@ one chain's ticker, with gross, gas and win rate from the same mixed totals.
 4. Deploy still blocked by the Convex free-plan function limit; the webhook
    needs re-registering; `shiny-bulldog-311` untouched.
 5. Push still needs a token with Contents: write.
+
+## Round 60 — one per-chain map, and a reset that cannot fight the ledger
+
+Request: "collapse duplicate maps, fix reset vs stats, challenge the change no
+flaws".
+
+### What changed
+
+1. **The per-chain map is one map.** `pnlStats.byChain` (net only) and
+   `pnlStats.byChainDetail` (gross / gas / live / wins) stored the same fact
+   twice — net is exactly `gross − gas` per chain. `byChain` is no longer
+   written or read; `byChainDetail` is the single stored map and net is derived
+   (`chainNet` / `netByChain` / `sumChainTotals` in terminal.ts). The fold, the
+   delta write, the purge subtraction, the retention pass, the fleet signal
+   (`signals.ts`), the bot state (`botGetState`) and the Cumulative card all
+   read that one map, so no reader has to know which of two maps is
+   authoritative.
+2. **The legacy field stays in the validator, marked dead.** Convex validates a
+   whole document on patch, so deleting `byChain` from `schema.ts` while stored
+   rows still carry the value would make their next write fail. It is now
+   documented as legacy, nothing writes or reads it, and it can be deleted once
+   a rewrite migration strips the value. Until then it cannot disagree with
+   anything, because no reader consults it.
+3. **A reset can no longer fight the stats.** `resetAccount` zeroed
+   `lifetimePnl`, `payoutsTotal` / `payoutsCount` and `executionsToday` /
+   `successesToday` / `successRate` while leaving the `executions` ledger and
+   the materialized `pnlStats` doc untouched: the state scalar read 0 while the
+   Cumulative card printed the real live total, the payout counters read 0 while
+   the payout rows still stood in the trail, and the next execution wrote "1"
+   over a day that already had more. It now restores the practice balance and
+   nothing else, and re-mirrors `lifetimePnl` from `byChainDetail` — the same
+   mirror every execution write performs — so a reset heals a scalar poisoned by
+   the old behaviour instead of creating a new contradiction.
+
+### What the challenge pass found
+
+1. **`pnlSummary.byChain` was the card's headline source** — dropping the map
+   would have silently dashed the headline. `Bot.tsx` now derives it from the
+   itemized map it already reads (`gross − gas`), so the headline, gross, gas
+   and win rate are one chain's arithmetic out of one object.
+2. **Zeroing `pnlStats` on reset would have been the worse fix.** A filled doc
+   is skipped by the retention backfill, so the zero would have been permanent
+   while the live rows still existed — the ledger's rows and the card's totals
+   would disagree forever. The ledger is the source; a reset has no business
+   rewriting it.
+3. **Fixing only `lifetimePnl` would have left the daily counters lying.**
+   `executionsToday` / `successesToday` / `successRate` are the same class of
+   figure (derived from today's rows), so they are not cleared either.
+4. **The purge had two fill branches, one per map** — now one branch, still
+   without a scan for a doc that already carries the map (the `??` fold is
+   lazy), so the "free fill, no extra read" property survives the collapse.
+5. **Rounding is deliberate:** `chainNet` rounds per chain to 6 decimals (the
+   unit every other readout prints); the fleet signal and the card derive from
+   the unrounded gross/gas they already hold, which is the same visible value.
+6. **A scalar poisoned before this round heals on the next execution write**
+   (`applyExecution` re-mirrors from the map every time) or on the next reset —
+   no bulk repair, and no data is invented for a dormant account.
+
+### Changes
+
+- `src/convex/terminal.ts`: `PnlTotals` carries only `byChainDetail`;
+  `chainNet` / `netByChain` / `sumChainTotals(detail)`; `addChainMaps` /
+  `subtractChainMaps` deleted; `foldPnlRow`, `bumpPnlStats`, `pnlSummary`,
+  `purgeCorruptedSolPaper`, `backfillUserPnlByChain` and `botGetState` on the
+  one map; `resetAccount` rewritten (balance only + scalar mirror).
+- `src/convex/retention.ts`: the done-test is "has the map", not "has both
+  maps".
+- `src/convex/signals.ts`: lifetime per chain from `byChainDetail.gross − gas`.
+- `src/convex/schema.ts`: `byChain` documented as legacy; `byChainDetail` is
+  THE per-chain map.
+- `src/pages/terminal/Bot.tsx`: headline net derived from the itemized map.
+- `src/lib/telegram.ts`: `lifetimePnlByChain` doc comment follows the one map.
+- `src/convex/__tests__/retention-backfill.test.ts`: one-map assertions; the
+  legacy-net-map-only doc is still backfilled, and the dead field is proven
+  untouched.
+- `src/convex/__tests__/reset-account.test.ts`: new — drives the real
+  `resetAccount` handler (fake db + session identity) and proves the stake is
+  restored, the scalar mirrors the map instead of a zero, today's counters and
+  the payout counters survive, and the stats doc is not touched.
+- `TELEGRAM.md`: the stored map is itemized and net is derived from it.
+
+### Checks
+
+- `bun run typecheck` — 0
+- `bun test src/convex/__tests__/retention-backfill.test.ts src/convex/__tests__/reset-account.test.ts`
+  — 7 pass / 0 fail
+- `bunx eslint` on the 8 touched files — 0
+- `bun run check:telegram-docs` — ok (40 menu commands documented, 39 on /help)
+- Nothing deployed, no production data touched, `shiny-bulldog-311` untouched.
+
+### Follow-ups
+
+1. `pnlStats.byChain` is dead data in stored documents. Strip it with a rewrite
+   migration, then delete the validator entry — one step, once a deploy is
+   possible.
+2. A dormant account reset before this round keeps a scalar of 0 until its next
+   execution write (its card reads the map, so the card is right; the scalar is
+   never printed as a currency).
+3. Still open from Round 59: `resetAccount`'s old zeroing was the recorded
+   finding and is now fixed; `amountBnb` / `gasUsedBnb` are still misnomers on
+   SOL; `botPnlSummary.simGross` is `simNet`; `pnlMessage` carries units only in
+   its headers; `onChainToday = liveWinsToday`.
+4. Deploy still blocked by the Convex free-plan function limit; the webhook
+   needs re-registering after a deploy.
+5. Push still needs a token with Contents: write.

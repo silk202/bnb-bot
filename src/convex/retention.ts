@@ -79,9 +79,9 @@ const MAX_PNL_BACKFILL = 3;
  * step 9 of the sweep, exported so it can be driven in a test without a
  * deployment. Returns how many docs needed a fold and how many were scanned.
  *
- * A doc is done only when BOTH maps exist: the net map alone cannot answer a
- * card's gross / gas / win-rate question, and a delta-only write would
- * understate the all-time figures, so the fold is the only exact fill.
+ * A doc is done when it carries the per-chain map: a delta-only write would
+ * understate the all-time figures, so the full-history fold is the only exact
+ * fill.
  */
 export async function backfillPnlByChainBatch(
   ctx: MutationCtx,
@@ -93,7 +93,7 @@ export async function backfillPnlByChainBatch(
   let backfilled = 0;
   for (const row of statsRows) {
     if (backfilled >= maxBackfill) break;
-    if (row.byChain !== undefined && row.byChainDetail !== undefined) continue;
+    if (row.byChainDetail !== undefined) continue;
     const res = await backfillUserPnlByChain(ctx, row.userId);
     if (res.backfilled) backfilled += 1;
   }

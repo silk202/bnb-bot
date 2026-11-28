@@ -191,7 +191,7 @@ const LIVE_ROWS = [
 ];
 
 describe("retention — per-chain lifetime backfill", () => {
-  test("fills both maps for a legacy doc, preserves pruned paper totals, and mirrors the scalar", async () => {
+  test("fills the per-chain map for a legacy doc, preserves pruned paper totals, and mirrors the scalar", async () => {
     const ctx = makeCtx({
       terminalStates: [{ userId: "users:1", lifetimePnl: 999, botRunning: true }],
       pnlStats: [legacyStats("users:1")],
@@ -209,8 +209,8 @@ describe("retention — per-chain lifetime backfill", () => {
     expect(result.pnlByChainBackfilled).toBe(1);
 
     const stats = ctx.db.rows("pnlStats")[0];
-    // Live, net of the gas each chain's receipts recorded.
-    expect(stats.byChain).toEqual({ bsc: 0.97, solana: 0.399 });
+    // Live gross / gas / count / wins per chain — the only per-chain map; net
+    // (0.97 / 0.399) is derived from it, never stored beside it.
     expect(stats.byChainDetail).toEqual({
       bsc: { gross: 1, gas: 0.03, live: 2, wins: 1 },
       solana: { gross: 0.4, gas: 0.001, live: 1, wins: 1 },
@@ -229,10 +229,9 @@ describe("retention — per-chain lifetime backfill", () => {
     expect(hashes).toEqual(["0xaaa", "0xbbb", "5solsig"]);
   });
 
-  test("a doc that already has both maps costs no fold and is left untouched", async () => {
+  test("a doc that already has the map costs no fold and is left untouched", async () => {
     const filled = {
       ...legacyStats("users:1"),
-      byChain: { bsc: 0.97 },
       byChainDetail: { bsc: { gross: 1, gas: 0.03, live: 2, wins: 1 } },
     };
     const ctx = makeCtx({
@@ -246,14 +245,13 @@ describe("retention — per-chain lifetime backfill", () => {
     expect(result.pnlByChainBackfilled).toBe(0);
     expect(result.scanned.pnlStats).toBe(1);
     const stats = ctx.db.rows("pnlStats")[0];
-    expect(stats.byChain).toEqual({ bsc: 0.97 });
     expect(stats.byChainDetail).toEqual({
       bsc: { gross: 1, gas: 0.03, live: 2, wins: 1 },
     });
     expect(stats.updatedAt).toBe(filled.updatedAt);
   });
 
-  test("a doc with the net map but no itemized map is still backfilled", async () => {
+  test("a doc that only carries the legacy net map is still backfilled", async () => {
     const ctx = makeCtx({
       terminalStates: [{ userId: "users:1", lifetimePnl: 0.97 }],
       pnlStats: [{ ...legacyStats("users:1"), byChain: { bsc: 0.97 } }],
@@ -268,8 +266,9 @@ describe("retention — per-chain lifetime backfill", () => {
       bsc: { gross: 1, gas: 0.03, live: 2, wins: 1 },
       solana: { gross: 0.4, gas: 0.001, live: 1, wins: 1 },
     });
-    // Re-folding live rows is idempotent, so the net map does not move.
-    expect(stats.byChain).toEqual({ bsc: 0.97, solana: 0.399 });
+    // The legacy net map is left exactly where it was: nothing writes or reads
+    // it any more, so it can never disagree with the map that is the truth.
+    expect(stats.byChain).toEqual({ bsc: 0.97 });
   });
 
   test("the cap is honoured and a backlog drains over consecutive sweeps", async () => {
@@ -296,7 +295,10 @@ describe("retention — per-chain lifetime backfill", () => {
     expect(third.pnlByChainBackfilled).toBe(0);
     // Idempotent: every doc ends on the same exact map.
     for (const row of ctx.db.rows("pnlStats")) {
-      expect(row.byChain).toEqual({ bsc: 0.97, solana: 0.399 });
+      expect(row.byChainDetail).toEqual({
+        bsc: { gross: 1, gas: 0.03, live: 2, wins: 1 },
+        solana: { gross: 0.4, gas: 0.001, live: 1, wins: 1 },
+      });
     }
   });
 

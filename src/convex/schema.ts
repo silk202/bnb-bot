@@ -328,17 +328,19 @@ const schema = defineSchema(
       simCount: v.number(),
       simWins: v.number(),
       simNet: v.number(),
-      // All-time LIVE PnL per ledger chain, net of the gas its receipts
-      // recorded, in that chain's own native unit (bsc → BNB, solana → SOL).
-      // This is the only materialized figure that separates the EVM chains
-      // from each other and from Solana; `grossProfit - solGrossProfit` alone
-      // cannot. Optional so a doc written before it existed still validates —
-      // the writer backfills it from the live rows on the next execution.
+      // LEGACY, never written or read: the net-only per-chain map that
+      // `byChainDetail` replaced. Net is derived from it (`gross - gas`), so
+      // there is exactly one per-chain map. This entry stays only because
+      // Convex validates a WHOLE document on patch — dropping it while stored
+      // rows still carry the value would make their next write fail. Safe to
+      // delete once a rewrite migration has stripped the value.
       byChain: v.optional(v.record(v.string(), v.number())),
-      // The same all-time LIVE split, itemized per chain so a card can show
-      // this chain's gross, gas, live count and wins instead of an all-chain
-      // sum under one ticker. Optional for the same reason as `byChain` — the
-      // retention sweep fills it from the live rows (never pruned).
+      // THE per-chain map: all-time LIVE gross, gas, live count and wins, each
+      // in that chain's own native unit (bsc → BNB, solana → SOL). It is the
+      // only materialized figure that separates the EVM chains from each other
+      // and from Solana; `grossProfit - solGrossProfit` alone cannot. Optional
+      // so a doc written before it existed still validates — the retention
+      // sweep fills it from the live rows (never pruned).
       byChainDetail: v.optional(
         v.record(
           v.string(),

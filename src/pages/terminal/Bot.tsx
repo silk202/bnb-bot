@@ -55,16 +55,15 @@ export default function Bot() {
   const cadence = state?.cadence ?? 15;
   const chainKey = state?.chainKey ?? "bsc";
   const chain = CHAIN_INFO[chainKey];
-  // THIS chain's lifetime figure (live fills, net of gas) from the materialized
-  // per-chain map. `netPnl` sums every live chain — SOL included — so it cannot
-  // be labelled with one ticker; and a chain with no live fill has no figure at
-  // all, which is a dash, not a manufactured `+0.0000`.
-  const chainNet = pnlSummary?.byChain?.[chainKey];
-  // The itemized all-time figures for THIS chain (gross, gas, live count,
-  // wins) and the same split over the last 24 h — the Cumulative card's own
-  // numbers. Every one of them is native to `chain`, so the card and the tile
-  // above it can never disagree again.
+  // The all-time figures for THIS chain (gross, gas, live count, wins) from the
+  // materialized per-chain map — the card's own numbers and, through
+  // `gross − gas`, its net. `netPnl` sums every live chain — SOL included — so
+  // it cannot be labelled with one ticker; and a chain with no live fill has no
+  // figure at all, which is a dash, not a manufactured `+0.0000`.
   const chainDetail = pnlSummary?.byChainDetail?.[chainKey];
+  const chainNet = chainDetail
+    ? chainDetail.gross - chainDetail.gas
+    : undefined;
   const chain24h = pnlSummary?.byChain24h?.[chainKey];
   const networkKey: NetworkKey =
     state?.network === "testnet" ? "testnet" : "mainnet";

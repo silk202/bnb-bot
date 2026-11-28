@@ -270,8 +270,8 @@ async function computeFleetMetrics(ctx: QueryCtx): Promise<FleetMetrics> {
     // LIFETIME PnL, chain-scoped. `terminalStates.lifetimePnl` is NOT the
     // source: it is one scalar per terminal (and a state that runs BNB and SOL
     // mixes unit families in it). The materialized per-user pnlStats doc is
-    // the source: live rows only, net of the real gas burned, and its
-    // `byChain` map names every ledger chain in its own unit. Only a doc
+    // the source: live rows only, and its `byChainDetail` map names every
+    // ledger chain in its own unit (net is derived as gross − gas). Only a doc
     // written before that map existed falls back to the Solana/EVM split,
     // which cannot name an EVM chain — such a total is bucketed as "evm" (no
     // single native unit) instead of being given a chain it may not belong to.
@@ -294,10 +294,11 @@ async function computeFleetMetrics(ctx: QueryCtx): Promise<FleetMetrics> {
       if (!stats) continue;
       // Exact per chain: the same live, net-of-gas fold the terminal writes on
       // every execution, and live rows are never pruned, so it is the whole
-      // history — solana AND each EVM chain separately.
-      if (stats.byChain) {
-        for (const [chain, net] of Object.entries(stats.byChain)) {
-          addLifetime(chain, net);
+      // history — solana AND each EVM chain separately. Net is derived from the
+      // stored gross and gas (one map, no second copy to drift from it).
+      if (stats.byChainDetail) {
+        for (const [chain, d] of Object.entries(stats.byChainDetail)) {
+          addLifetime(chain, d.gross - d.gas);
         }
         continue;
       }

@@ -311,9 +311,10 @@ export interface FleetMetrics {
   netPnlByChainToday?: Record<string, number>;
   /**
    * All-time live PnL per chain, net of the real gas burned, in each chain's
-   * own native unit — from `pnlStats.byChain`. `terminalStates.lifetimePnl` is
-   * only a cross-chain mirror of that total (one scalar, mixed units): never
-   * the source, and never printed as a currency.
+   * own native unit — derived from `pnlStats.byChainDetail` (`gross - gas`),
+   * the only per-chain map stored. `terminalStates.lifetimePnl` is only a
+   * cross-chain mirror of that total (one scalar, mixed units): never the
+   * source, and never printed as a currency.
    */
   lifetimePnlByChain?: Record<string, number>;
   networks: { mainnet: number; testnet: number };
