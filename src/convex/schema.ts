@@ -328,6 +328,13 @@ const schema = defineSchema(
       simCount: v.number(),
       simWins: v.number(),
       simNet: v.number(),
+      // All-time LIVE PnL per ledger chain, net of the gas its receipts
+      // recorded, in that chain's own native unit (bsc → BNB, solana → SOL).
+      // This is the only materialized figure that separates the EVM chains
+      // from each other and from Solana; `grossProfit - solGrossProfit` alone
+      // cannot. Optional so a doc written before it existed still validates —
+      // the writer backfills it from the live rows on the next execution.
+      byChain: v.optional(v.record(v.string(), v.number())),
       updatedAt: v.number(),
     }).index("by_user", ["userId"]),
 
@@ -757,6 +764,13 @@ const schema = defineSchema(
         // All-time live PnL per chain, net of the real gas burned. Optional:
         // signals stored before this split carry only the legacy mixed scalar.
         lifetimePnlByChain: v.optional(v.record(v.string(), v.number())),
+        // Today's live/paper split at signal time — the card derives each
+        // mode's win rate from these, never from the combined fleet rate.
+        // Optional so signals stored before the split still validate.
+        liveExecutionsToday: v.optional(v.number()),
+        paperExecutionsToday: v.optional(v.number()),
+        liveWinsToday: v.optional(v.number()),
+        paperWinsToday: v.optional(v.number()),
         openOpportunities: v.number(),
         scansToday: v.number(),
         networks: v.object({ mainnet: v.number(), testnet: v.number() }),

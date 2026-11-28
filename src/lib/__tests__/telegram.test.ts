@@ -4,6 +4,7 @@ import {
   buildTelegramPayload,
   buildTradeAlert,
   foldDayMetrics,
+  fmtWinRate,
   isChannelAllowed,
   isLiveTxHash,
   nativeUnitForChain,
@@ -64,8 +65,8 @@ const METRICS: FleetMetrics = {
   paperExecutionsToday: 10,
   livePnlToday: 0.04,
   paperPnlToday: 0.0021,
-  liveWinsToday: 8,
-  paperWinsToday: 3,
+  liveWinsToday: 3,
+  paperWinsToday: 8,
   blockedToday: 6,
   pnlByChainToday: { bsc: { live: 0.04, paper: 0.0021 } },
   gasByChainToday: { bsc: 0.008 },
@@ -319,7 +320,8 @@ describe("buildSignalMessage — the session dashboard delivered to the channel"
         "",
         "🕸 Core network: BSC mainnet · 4 chains scanned (bsc, ethereum, arbitrum, polygon)",
         "  • Terminals: 3 active (live 1 · paper 2) · 2 bots running",
-        "  • Executions today: 14 (live 4 · paper 10) · wins 11 (79%) (live 8 · paper 3)",
+        "  • Executions today: 14 (live 4 · paper 10) · wins 11 (79%) (live 3 · paper 8)",
+        "  • Win rate, split: live 75% (3/4) · paper 80% (8/10)",
         "  • Guard-blocked today: 6 (never signed — excluded from executions and wins)",
         "  • Fleet PnL today: +0.0320 BNB net of gas (bsc · gross +0.0421 · gas −0.0080 · live +0.0400 · paper +0.0021) · opportunities: 6",
         "  • Lifetime PnL, live only, net of gas (never summed): bsc +1.2000 BNB",
@@ -354,6 +356,30 @@ describe("buildSignalMessage — the session dashboard delivered to the channel"
     expect(msg.body).toContain("• Fleet PnL today: +0.0421 · opportunities: 6");
     expect(msg.body).not.toContain("BNB");
     expect(msg.body).not.toContain("paper");
+  });
+
+  test("the win rate is split live/paper, and a mode with no fills has no rate", () => {
+    const session = sessionStateAt(NOON_UTC);
+    const paperOnly: FleetMetrics = {
+      ...METRICS,
+      executionsToday: 2,
+      successesToday: 2,
+      winRate: 100,
+      liveExecutionsToday: 0,
+      liveWinsToday: 0,
+      paperExecutionsToday: 2,
+      paperWinsToday: 2,
+    };
+    const msg = buildSignalMessage(session, SCORE, paperOnly, "session_update");
+    // The fleet line still reads 100 %, but the split names what it was made of.
+    expect(msg.body).toContain("wins 2 (100%) (live 0 · paper 2)");
+    expect(msg.body).toContain(
+      "Win rate, split: live — (0/0) · paper 100% (2/2)",
+    );
+    // A rate never invents a denominator, and never rounds a real one away.
+    expect(fmtWinRate(undefined, 5)).toBe("—");
+    expect(fmtWinRate(3, 0)).toBe("— (0/0)");
+    expect(fmtWinRate(2, 3)).toBe("67% (2/3)");
   });
 
   test("per-chain PnL is never summed into one currency", () => {

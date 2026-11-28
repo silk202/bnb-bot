@@ -584,6 +584,21 @@ function fmtSignedPnl(n: number): string {
   return `${n < 0 ? "−" : "+"}${fmtPnl(n)}`;
 }
 
+/**
+ * A win rate that names its own denominator: "67% (2/3)". A mode with no
+ * executions today has NO rate — it prints a dash instead of 0% or 100%.
+ * Fleet-wide wins mix live fills with paper model outcomes, so the split is
+ * the only figure that can be read as performance.
+ */
+export function fmtWinRate(
+  wins: number | undefined,
+  executions: number | undefined,
+): string {
+  if (wins === undefined || executions === undefined) return "—";
+  if (executions <= 0) return "— (0/0)";
+  return `${Math.round((wins / executions) * 100)}% (${wins}/${executions})`;
+}
+
 function fmtUsd(n: number): string {
   if (n >= 1_000_000) return `$${(n / 1_000_000).toFixed(2)}M`;
   if (n >= 1_000) return `$${(n / 1_000).toFixed(1)}K`;
@@ -640,6 +655,16 @@ export function buildSignalMessage(
     metrics.blockedToday === undefined
       ? null
       : `  • Guard-blocked today: ${metrics.blockedToday} (never signed — excluded from executions and wins)`;
+  // The fleet line above is wins over executions across BOTH modes; this line
+  // is the same counter split, because a paper win is a model outcome and a
+  // 100 % fleet rate on a paper-only day says nothing about live capital.
+  const winRateSplit =
+    liveWins === undefined ||
+    paperWins === undefined ||
+    liveExec === undefined ||
+    paperExec === undefined
+      ? null
+      : `  • Win rate, split: live ${fmtWinRate(liveWins, liveExec)} · paper ${fmtWinRate(paperWins, paperExec)}`;
 
   // PnL is chain-scoped: each chain total is rendered in its own native unit
   // and never added to another chain's. The headline is NET of the gas the
@@ -730,6 +755,7 @@ export function buildSignalMessage(
     `🕸 Core network: BSC mainnet · ${chainLabel}`,
     `  • Terminals: ${metrics.activeTerminals} active${terminalSplit} · ${metrics.runningBots} bots running`,
     `  • Executions today: ${metrics.executionsToday}${execSplit} · wins ${metrics.successesToday} (${metrics.winRate}%)${winsSplit}`,
+    ...(winRateSplit ? [winRateSplit] : []),
     ...(blockedLine ? [blockedLine] : []),
     ...pnlLines,
     `  • Network split: ${metrics.networks.mainnet} mainnet / ${metrics.networks.testnet} testnet`,

@@ -190,6 +190,11 @@ The channel is a record, so every post states what really happened:
   signed or broadcast, so they are counted on their own `Guard-blocked today`
   line and excluded from executions, wins and the win rate. Before this they
   landed on the paper side of the split and inflated it.
+- **A win rate names its mode.** The fleet line counts live and paper wins
+  together, so the board prints the split beside it (`Win rate, split: live 75%
+  (3/4) · paper 80% (8/10)`); a mode with no executions reads `— (0/0)` instead
+  of 0 % or 100 %. The in-app Signals card shows the combined rate and both
+  halves.
 - **PnL is per chain.** Each chain's realized PnL is summed in its own native
   unit (BNB on `bsc`, SOL on `solana`, POL on `polygon`, ETH on `ethereum` /
   `arbitrum`) and printed as its own figure; the totals are never added into
@@ -203,14 +208,17 @@ The channel is a record, so every post states what really happened:
   gas (bsc · gross +0.0421 · gas −0.0080 · live +0.0400 · paper +0.0021)`), and
   a chain whose only live rows reverted keeps its bucket so the loss is visible.
   Paper credits are shown, never headlined.
-- **Lifetime PnL is per chain too.** It is computed from the materialized
-  per-user `pnlStats` doc (live rows only, net of the real gas burned), never by
-  summing `terminalStates.lifetimePnl` — that scalar credits paper fills and has
-  no gas total, and a SOL terminal's amount must never be added to a BNB one.
-  `pnlStats` splits Solana from the EVM aggregate, so an EVM total is attributed
-  to its own chain only when the fleet runs a single EVM chain; otherwise it is
-  printed as `evm (aggregate)` with no unit rather than given a chain it may not
-  belong to.
+- **Lifetime PnL is per chain too.** It comes from the materialized per-user
+  `pnlStats` doc: live rows only, net of the real gas burned, bucketed per
+  ledger chain in that chain's own unit. Live rows are kept forever (retention
+  prunes paper only), so that map covers the whole history and separates
+  `bsc`/`ethereum`/`arbitrum`/`polygon` from `solana` — an EVM total no longer
+  has to be guessed into a chain. A doc written before the map existed is
+  backfilled from the live rows on its next execution; until then its Solana /
+  EVM split is printed as `evm (aggregate)` with no unit. The state's
+  `terminalStates.lifetimePnl` is a mirror of the same live, net-of-gas total
+  (it used to add every success, paper fills included, with no gas term); it is
+  one scalar across chains, so it is never printed as a currency.
 
 ## Verification
 

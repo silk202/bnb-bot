@@ -5,7 +5,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { api } from "@/convex/_generated/api";
-import { nativeUnitForChain } from "@/lib/telegram";
+import { fmtWinRate, nativeUnitForChain } from "@/lib/telegram";
 import { cn } from "@/lib/utils";
 import { useAction, useQuery } from "convex/react";
 import {
@@ -367,13 +367,29 @@ export default function Signals() {
               <>
                 <div className="grid gap-2">
                   <StatRow label="Executions today" value={String(latest.metrics.executionsToday)} />
+                  {/* Fleet wins mix live fills with paper model outcomes, so the
+                      combined rate is shown with each mode's own rate beside
+                      it — the split is the one that reads as performance. */}
                   <StatRow
                     label="Win rate today"
-                    value={
-                      latest.metrics.executionsToday > 0
-                        ? `${Math.round((latest.metrics.successesToday / latest.metrics.executionsToday) * 100)}% (${latest.metrics.successesToday}/${latest.metrics.executionsToday})`
-                        : "—"
-                    }
+                    value={fmtWinRate(
+                      latest.metrics.successesToday,
+                      latest.metrics.executionsToday,
+                    )}
+                  />
+                  <StatRow
+                    label="Live win rate"
+                    value={fmtWinRate(
+                      latest.metrics.liveWinsToday,
+                      latest.metrics.liveExecutionsToday,
+                    )}
+                  />
+                  <StatRow
+                    label="Paper win rate"
+                    value={fmtWinRate(
+                      latest.metrics.paperWinsToday,
+                      latest.metrics.paperExecutionsToday,
+                    )}
                   />
                   {Object.entries(latest.metrics.lifetimePnlByChain ?? {})
                     .sort(([a], [b]) => a.localeCompare(b))

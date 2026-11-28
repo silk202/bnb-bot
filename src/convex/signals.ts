@@ -268,13 +268,13 @@ async function computeFleetMetrics(ctx: QueryCtx): Promise<FleetMetrics> {
     const onChainToday = liveWinsToday;
 
     // LIFETIME PnL, chain-scoped. `terminalStates.lifetimePnl` is NOT the
-    // source any more: that scalar credits paper fills too and carries no gas
-    // total, so summing it across terminals added a SOL amount to a BNB one
-    // while calling the result "lifetime PnL". The materialized per-user
-    // pnlStats doc is live-only and records the real gas burned. It splits
-    // Solana from the EVM aggregate, so an EVM state is attributed to its own
-    // chain only when the fleet runs a single EVM chain; otherwise the aggregate
-    // is bucketed as "evm" (no single native unit) instead of pretending.
+    // source: it is one scalar per terminal (and a state that runs BNB and SOL
+    // mixes unit families in it). The materialized per-user pnlStats doc is
+    // the source: live rows only, net of the real gas burned, and its
+    // `byChain` map names every ledger chain in its own unit. Only a doc
+    // written before that map existed falls back to the Solana/EVM split,
+    // which cannot name an EVM chain — such a total is bucketed as "evm" (no
+    // single native unit) instead of being given a chain it may not belong to.
     const pnlStatsRows = await ctx.db.query("pnlStats").collect();
     const statsByUser = new Map(
       pnlStatsRows.map((row) => [row.userId as string, row]),
@@ -285,21 +285,32 @@ async function computeFleetMetrics(ctx: QueryCtx): Promise<FleetMetrics> {
     const evmChains = new Set(states.map((s) => String(s.chainKey)));
     const evmKey = evmChains.size === 1 ? [...evmChains][0] : "evm";
     const lifetimePnlByChain: Record<string, number> = {};
+    const addLifetime = (chain: string, amount: number) => {
+      lifetimePnlByChain[chain] =
+        Math.round(((lifetimePnlByChain[chain] ?? 0) + amount) * 1e6) / 1e6;
+    };
     for (const s of states) {
       const stats = statsByUser.get(s.userId as string);
       if (!stats) continue;
+      // Exact per chain: the same live, net-of-gas fold the terminal writes on
+      // every execution, and live rows are never pruned, so it is the whole
+      // history — solana AND each EVM chain separately.
+      if (stats.byChain) {
+        for (const [chain, net] of Object.entries(stats.byChain)) {
+          addLifetime(chain, net);
+        }
+        continue;
+      }
       const solNet = stats.solGrossProfit - stats.solGasBurned;
       if (stats.solLiveCount > 0 || solNet !== 0) {
-        lifetimePnlByChain.solana =
-          Math.round(((lifetimePnlByChain.solana ?? 0) + solNet) * 1e6) / 1e6;
+        addLifetime("solana", solNet);
       }
       const evmNet =
         stats.grossProfit -
         stats.solGrossProfit -
         (stats.gasBurned - stats.solGasBurned);
       if (stats.liveCount - stats.solLiveCount > 0 || evmNet !== 0) {
-        lifetimePnlByChain[evmKey] =
-          Math.round(((lifetimePnlByChain[evmKey] ?? 0) + evmNet) * 1e6) / 1e6;
+        addLifetime(evmKey, evmNet);
       }
     }
 
@@ -474,6 +485,12 @@ export const recordSignal = internalMutation({
       successesToday: v.number(),
       lifetimePnl: v.number(),
       lifetimePnlByChain: v.optional(v.record(v.string(), v.number())),
+      // The live/paper split behind the win rate, so the card can show each
+      // mode's own rate instead of one combined figure.
+      liveExecutionsToday: v.optional(v.number()),
+      paperExecutionsToday: v.optional(v.number()),
+      liveWinsToday: v.optional(v.number()),
+      paperWinsToday: v.optional(v.number()),
       openOpportunities: v.number(),
       scansToday: v.number(),
       networks: v.object({ mainnet: v.number(), testnet: v.number() }),
@@ -537,6 +554,10 @@ async function computeAndSendSignal(
       successesToday: metrics.successesToday,
       lifetimePnl: metrics.lifetimePnl,
       lifetimePnlByChain: metrics.lifetimePnlByChain,
+      liveExecutionsToday: metrics.liveExecutionsToday,
+      paperExecutionsToday: metrics.paperExecutionsToday,
+      liveWinsToday: metrics.liveWinsToday,
+      paperWinsToday: metrics.paperWinsToday,
       openOpportunities: metrics.openOpportunities,
       scansToday: metrics.scansToday,
       networks: metrics.networks,

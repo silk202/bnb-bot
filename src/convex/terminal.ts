@@ -921,14 +921,15 @@ export const botPnlSummary = internalQuery({
     // first app session materializes the row. The honest sim- rule now
     // matches pnlSummary exactly (a `sim-` pseudo-hash is paper — the old
     // branch here counted it as LIVE).
-    const stats: PnlTotals =
-      (await readPnlStats(ctx, state.userId)) ??
-      foldAllPnlRows(
-        await ctx.db
-          .query("executions")
-          .withIndex("by_user", (q) => q.eq("userId", state.userId))
-          .collect(),
-      );
+    const storedStats = await readPnlStats(ctx, state.userId);
+    const stats: PnlTotals = storedStats
+      ? { ...storedStats, byChain: storedStats.byChain ?? {} }
+      : foldAllPnlRows(
+          await ctx.db
+            .query("executions")
+            .withIndex("by_user", (q) => q.eq("userId", state.userId))
+            .collect(),
+        );
     // 24-hour window — bounded by_user_ts range over the last day only.
     const recent = await ctx.db
       .query("executions")
@@ -1002,6 +1003,13 @@ type PnlTotals = {
   simCount: number;
   simWins: number;
   simNet: number;
+  /**
+   * LIVE PnL per ledger chain, net of the gas its receipts recorded, in that
+   * chain's own native unit. Live rows are never pruned (retention deletes
+   * paper only), so this map is the exact all-time figure and the one place
+   * the EVM total is separated into bsc/ethereum/arbitrum/polygon.
+   */
+  byChain: Record<string, number>;
 };
 
 /** The subset of an executions row the totals math needs. */
@@ -1026,7 +1034,43 @@ function emptyPnlTotals(): PnlTotals {
     simCount: 0,
     simWins: 0,
     simNet: 0,
+    byChain: {},
   };
+}
+
+/** Merge two per-chain maps without losing either side's chains. */
+function addChainMaps(
+  a: Record<string, number>,
+  b: Record<string, number>,
+): Record<string, number> {
+  const out: Record<string, number> = { ...a };
+  for (const [chain, value] of Object.entries(b)) {
+    out[chain] = (out[chain] ?? 0) + value;
+  }
+  return out;
+}
+
+/** A per-chain map subtracted field by field (purge reversals). */
+function subtractChainMaps(
+  a: Record<string, number>,
+  b: Record<string, number>,
+): Record<string, number> {
+  const out: Record<string, number> = { ...a };
+  for (const [chain, value] of Object.entries(b)) {
+    out[chain] = (out[chain] ?? 0) - value;
+  }
+  return out;
+}
+
+/**
+ * One scalar over per-chain totals — a SUM ACROSS UNITS. Only for the legacy
+ * `terminalStates.lifetimePnl` mirror, which is never rendered as a currency
+ * on a fleet that runs more than one chain; every readout uses the map.
+ */
+function sumChainTotals(byChain: Record<string, number>): number {
+  let total = 0;
+  for (const value of Object.values(byChain)) total += value;
+  return Math.round(total * 1e6) / 1e6;
 }
 
 /**
@@ -1051,7 +1095,9 @@ function foldPnlRow(t: PnlTotals, r: PnlRowLike): void {
   if (r.status === "success") t.wins += 1;
   t.grossProfit += profit;
   t.gasBurned += gas;
-  if ((r.chain ?? "bsc") === "solana") {
+  const chain = r.chain ?? "bsc";
+  t.byChain[chain] = (t.byChain[chain] ?? 0) + profit - gas;
+  if (chain === "solana") {
     t.solLiveCount += 1;
     if (r.status === "success") t.solWins += 1;
     t.solGrossProfit += profit;
@@ -1124,6 +1170,19 @@ async function bumpPnlStats(
   }
   const delta = emptyPnlTotals();
   foldPnlRow(delta, row);
+  // A stats doc materialized before the per-chain map existed has no
+  // `byChain`. Live rows are never pruned (retention deletes paper only), so
+  // the map is rebuilt exactly from them WITHOUT re-folding the whole
+  // history — a full re-fold would drop the SIM totals of paper rows the
+  // sweep already deleted.
+  const byChain = existing.byChain
+    ? addChainMaps(existing.byChain, delta.byChain)
+    : foldAllPnlRows(
+        await ctx.db
+          .query("executions")
+          .withIndex("by_user", (q) => q.eq("userId", userId))
+          .collect(),
+      ).byChain;
   await ctx.db.patch(existing._id, {
     liveCount: existing.liveCount + delta.liveCount,
     wins: existing.wins + delta.wins,
@@ -1136,6 +1195,7 @@ async function bumpPnlStats(
     simCount: existing.simCount + delta.simCount,
     simWins: existing.simWins + delta.simWins,
     simNet: existing.simNet + delta.simNet,
+    byChain,
     updatedAt: Date.now(),
   });
 }
@@ -1242,14 +1302,15 @@ export const pnlSummary = query({
     // first purge/execution materializes the row (read-only — the very next
     // mutation creates it). This query is SUBSCRIBED: it used to rescan the
     // entire executions table (16k+ rows ≈ 6 MB) on every execution write.
-    const stats: PnlTotals =
-      (await readPnlStats(ctx, user._id)) ??
-      foldAllPnlRows(
-        await ctx.db
-          .query("executions")
-          .withIndex("by_user", (q) => q.eq("userId", user._id))
-          .collect(),
-      );
+    const storedStats = await readPnlStats(ctx, user._id);
+    const stats: PnlTotals = storedStats
+      ? { ...storedStats, byChain: storedStats.byChain ?? {} }
+      : foldAllPnlRows(
+          await ctx.db
+            .query("executions")
+            .withIndex("by_user", (q) => q.eq("userId", user._id))
+            .collect(),
+        );
     // 24-HOUR figures — bounded by_user_ts range over just the last day's
     // rows (never the whole history). SIM rows carry nothing on-chain and
     // are excluded here exactly as before; the Solana split keeps SOL gas
@@ -1469,23 +1530,6 @@ async function applyExecution(
   const payout = isSuccess && state.autoPayout ? Math.max(0, args.payoutBnb ?? args.amountBnb) : 0;
   const credited = isSuccess && isPaper ? args.amountBnb : 0;
 
-  await ctx.db.patch(state._id, {
-    balance: Math.round((state.balance + credited) * 1e6) / 1e6,
-    lifetimePnl:
-      Math.round((state.lifetimePnl + (isSuccess ? args.amountBnb : 0)) * 1e6) / 1e6,
-    executionsToday: nextExecutionsToday,
-    successesToday: nextSuccessesToday,
-    successRate,
-    openOpportunities: Math.max(0, state.openOpportunities - 1),
-    payoutsTotal:
-      payout > 0
-        ? Math.round((state.payoutsTotal + payout) * 1e6) / 1e6
-        : state.payoutsTotal,
-    payoutsCount: payout > 0 ? state.payoutsCount + 1 : state.payoutsCount,
-    lastPayoutAt: payout > 0 ? now : state.lastPayoutAt,
-    scanDate: date,
-  });
-
   await ctx.db.insert("executions", {
     userId: user._id,
     label: args.label,
@@ -1515,6 +1559,34 @@ async function applyExecution(
     amountBnb: args.amountBnb,
     gasUsedBnb: args.gasUsedBnb,
     chain: args.chain ?? state.chainKey,
+  });
+
+  // LIFETIME PnL is the materialized LIVE total, not a running paper credit.
+  // It mirrors `pnlStats` (live rows only, net of the gas their receipts
+  // recorded), so the state figure heals to the ledger on every write instead
+  // of accumulating what the old write added — every success, paper fills
+  // included, with no gas term at all. The scalar is a SUM ACROSS CHAINS:
+  // a state that runs BNB and SOL both mixes units, so no readout presents it
+  // as one currency — the per-chain figures come from `byChain`.
+  const statsAfterWrite = await readPnlStats(ctx, user._id);
+  const lifetimePnl = statsAfterWrite
+    ? sumChainTotals(statsAfterWrite.byChain ?? {})
+    : state.lifetimePnl;
+
+  await ctx.db.patch(state._id, {
+    balance: Math.round((state.balance + credited) * 1e6) / 1e6,
+    lifetimePnl,
+    executionsToday: nextExecutionsToday,
+    successesToday: nextSuccessesToday,
+    successRate,
+    openOpportunities: Math.max(0, state.openOpportunities - 1),
+    payoutsTotal:
+      payout > 0
+        ? Math.round((state.payoutsTotal + payout) * 1e6) / 1e6
+        : state.payoutsTotal,
+    payoutsCount: payout > 0 ? state.payoutsCount + 1 : state.payoutsCount,
+    lastPayoutAt: payout > 0 ? now : state.lastPayoutAt,
+    scanDate: date,
   });
 
   // Ping the notification center with the real execution event. The title
@@ -2388,172 +2460,6 @@ export const serverAutoExecution = internalMutation({
   },
 });
 
-/** Unused placeholder retained for type parity with the original handler. */
-const __recordExecutionState = null;
-void __recordExecutionState;
-const _unusedArgs = undefined as unknown as {
-  label: string;
-  profitPct: number;
-  amountBnb: number;
-  status: "success" | "blocked" | "below_floor" | "failed";
-} | undefined;
-void _unusedArgs;
-const _legacyBody = async (ctx: MutationCtx, args: {
-  label: string;
-  profitPct: number;
-  amountBnb: number;
-  status: "success" | "blocked" | "below_floor" | "failed";
-  lender?: string;
-  dexes?: string;
-  payoutBnb?: number;
-  network?: string;
-  txHash?: string;
-  chainId?: number;
-  gasUsedBnb?: number;
-  /** REAL measured signing latency (ms) from the production executor. */
-  signingLatencyMs?: number;
-  relay?: string;
-  chain?: string;
-  nativeSymbol?: string;
-  method?: string;
-}): Promise<boolean | null> => {
-  const user = await getCurrentUser(ctx);
-  if (!user) return null;
-  const state = await getState(ctx, user._id);
-  if (!state) return null;
-
-    const now = Date.now();
-    const date = todayStr();
-    const isNewDay = state.scanDate !== date;
-    const executionsToday = isNewDay ? 0 : state.executionsToday;
-    const successesToday = isNewDay ? 0 : state.successesToday;
-
-    const isSuccess = args.status === "success";
-    const nextExecutionsToday = executionsToday + 1;
-    const nextSuccessesToday = successesToday + (isSuccess ? 1 : 0);
-    const successRate = Math.round(
-      (nextSuccessesToday / nextExecutionsToday) * 100,
-    );
-
-    const isPaper = state.mode === "paper";
-    const payout = isSuccess && state.autoPayout ? Math.max(0, args.payoutBnb ?? args.amountBnb) : 0;
-    const credited = isSuccess && isPaper ? args.amountBnb : 0;
-
-    await ctx.db.patch(state._id, {
-      balance: Math.round((state.balance + credited) * 1e6) / 1e6,
-      lifetimePnl:
-        Math.round((state.lifetimePnl + (isSuccess ? args.amountBnb : 0)) * 1e6) / 1e6,
-      executionsToday: nextExecutionsToday,
-      successesToday: nextSuccessesToday,
-      successRate,
-      openOpportunities: Math.max(0, state.openOpportunities - 1),
-      payoutsTotal:
-        payout > 0
-          ? Math.round((state.payoutsTotal + payout) * 1e6) / 1e6
-          : state.payoutsTotal,
-      payoutsCount: payout > 0 ? state.payoutsCount + 1 : state.payoutsCount,
-      lastPayoutAt: payout > 0 ? now : state.lastPayoutAt,
-      scanDate: date,
-    });
-
-    await ctx.db.insert("executions", {
-      userId: user._id,
-      label: args.label,
-      profitPct: args.profitPct,
-      amountBnb: args.amountBnb,
-      status: args.status as ExecutionStatus,
-      ts: now,
-      lender: args.lender,
-      dexes: args.dexes,
-      payoutBnb: payout > 0 ? payout : undefined,
-      network: args.network ?? state.network,
-      txHash: args.txHash,
-      chainId: args.chainId,
-      relay: args.relay,
-      gasUsedBnb: args.gasUsedBnb,
-      signingLatencyMs: args.signingLatencyMs,
-      chain: args.chain ?? state.chainKey,
-      method: args.method,
-    });
-
-    // Ping the notification center with the real execution event. The title
-    // uses the row's real native unit (SOL FlashBolt passes "SOL"), so a
-    // SOL snipe never shows up as "BNB" in the bell.
-    const notifSymbol = args.nativeSymbol ?? NATIVE_SYMBOL[args.chain ?? state.chainKey] ?? "BNB";
-    const statusTitle: Record<ExecutionStatus, string> = {
-      success: `Executed +${args.amountBnb.toFixed(4)} ${notifSymbol}`,
-      blocked: "MEV guard blocked a route",
-      below_floor: "Route below the profit floor",
-      failed: "On-chain transaction reverted",
-    };
-    await ctx.db.insert("notifications", {
-      userId: user._id,
-      kind: "execution",
-      title: statusTitle[args.status as ExecutionStatus],
-      body: [args.label, args.lender ? `lender ${args.lender}` : null, args.txHash ? `tx ${args.txHash.slice(0, 10)}…` : null]
-        .filter(Boolean)
-        .join(" · "),
-      ts: now,
-      read: false,
-      // Chain attribution for the bell: the originating terminal chain
-      // ("solana" rows land in the same feed, visibly tagged).
-      chainKey: args.chain ?? state.chainKey,
-    });
-
-    // Telegram carries ONLY flash-loan trades + earnings (operator and
-    // subscriber accounts alike). The alert is scheduled after commit so a
-    // channel hiccup can never fail the trade record itself.
-    if (isSuccess) {
-      try {
-        const role = await accountRole(ctx, user.email);
-        // An execution can override the native unit (SOL FlashBolt passes
-        // "SOL") — otherwise it is derived from the terminal's chain.
-        const symbol = args.nativeSymbol ?? NATIVE_SYMBOL[state.chainKey] ?? "BNB";
-        const earnings = payout > 0 ? payout : args.amountBnb;
-        // Same channel gate as applyExecution: no real tx hash, no channel post.
-        if (isLiveTxHash(args.txHash)) {
-          const { title, body } = buildTradeAlert({
-            role,
-            amountBnb: args.amountBnb,
-            symbol,
-            label: args.label,
-            lender: args.lender,
-            profitPct: args.profitPct,
-            network: args.network ?? state.network,
-            earnings,
-            txHash: args.txHash,
-          });
-          await ctx.scheduler.runAfter(
-            0,
-            internal.notifications.telegramTradeAlert,
-            { title, body },
-          );
-        }
-        // Telegram Operator Bot — mirror the same successful trade to every
-        // paired operator chat (fanout no-ops when disabled or none linked).
-        await ctx.scheduler.runAfter(
-          0,
-          internal.telegramBot.fanoutTradeAlert,
-          {
-            role,
-            amountBnb: args.amountBnb,
-            symbol,
-            label: args.label,
-            lender: args.lender,
-            profitPct: args.profitPct,
-            network: args.network ?? state.network,
-            earnings,
-            txHash: args.txHash,
-            sim: !isLiveTxHash(args.txHash),
-          },
-        );
-      } catch {
-        // Never block the trade on an external channel.
-      }
-    }
-    return true;
-};
-
 /**
  * Persist execution-control settings. Every field is optional — only the
  * provided keys are patched, so partial saves never clobber other settings.
@@ -2902,8 +2808,9 @@ export const resetAccount = mutation({
  *     spreads sit in low single digits.
  *
  * Every qualifying row is deleted and its credit (plus any paper payout) is
- * reversed from balance / lifetime PnL / payout counters, so the ledger
- * self-heals to exactly what the clean rows say. Live rows are never touched.
+ * reversed from balance and the payout counters, and the state's lifetime PnL
+ * is re-mirrored from the live totals, so the ledger self-heals to exactly
+ * what the clean rows say. Live rows are never touched.
  */
 export const purgeCorruptedSolPaper = mutation({
   args: {},
@@ -2923,7 +2830,6 @@ export const purgeCorruptedSolPaper = mutation({
     let reversedPayoutCount = 0;
     let removedNotifications = 0;
     let balance = state?.balance ?? 0;
-    let lifetimePnl = state?.lifetimePnl ?? 0;
     let payoutsTotal = state?.payoutsTotal ?? 0;
     let payoutsCount = state?.payoutsCount ?? 0;
     for (const row of rows) {
@@ -2936,7 +2842,6 @@ export const purgeCorruptedSolPaper = mutation({
       removed += 1;
       reversedSol += row.amountBnb ?? 0;
       balance -= row.amountBnb ?? 0;
-      lifetimePnl -= row.amountBnb ?? 0;
       if (row.payoutBnb) {
         reversedPayouts += row.payoutBnb;
         reversedPayoutCount += 1;
@@ -2945,12 +2850,6 @@ export const purgeCorruptedSolPaper = mutation({
       }
     }
     if (removed > 0 && state) {
-      await ctx.db.patch(state._id, {
-        balance: Math.round(balance * 1e6) / 1e6,
-        lifetimePnl: Math.round(lifetimePnl * 1e6) / 1e6,
-        payoutsTotal: Math.round(payoutsTotal * 1e6) / 1e6,
-        payoutsCount,
-      });
       // The corrupted rows each spawned a bell entry ("Executed +10040.6714
       // SOL") — remove those too so the notification center heals with the
       // ledger. Threshold is far above anything physically reachable: the
@@ -2976,11 +2875,16 @@ export const purgeCorruptedSolPaper = mutation({
     // (preserving everything already pruned); when it doesn't (cold start),
     // fold the full history ONCE — at that moment the rows ARE complete.
     const statsRow = await readPnlStats(ctx, user._id);
+    let lifetimeByChain: Record<string, number> | null =
+      statsRow?.byChain ?? null;
     if (statsRow) {
       if (removed > 0) {
         const delta = foldAllPnlRows(
           rows.filter((r) => deletedIds.has(r._id)),
         );
+        // Only paper rows qualify here, and paper never enters the live map —
+        // the subtraction keeps the map exact even if that ever changes.
+        lifetimeByChain = subtractChainMaps(statsRow.byChain ?? {}, delta.byChain);
         await ctx.db.patch(statsRow._id, {
           liveCount: statsRow.liveCount - delta.liveCount,
           wins: statsRow.wins - delta.wins,
@@ -2993,15 +2897,27 @@ export const purgeCorruptedSolPaper = mutation({
           simCount: statsRow.simCount - delta.simCount,
           simWins: statsRow.simWins - delta.simWins,
           simNet: statsRow.simNet - delta.simNet,
+          byChain: lifetimeByChain,
           updatedAt: Date.now(),
         });
       }
     } else {
-      await writePnlStats(
-        ctx,
-        user._id,
-        foldAllPnlRows(rows.filter((r) => !deletedIds.has(r._id))),
-      );
+      const totals = foldAllPnlRows(rows.filter((r) => !deletedIds.has(r._id)));
+      lifetimeByChain = totals.byChain;
+      await writePnlStats(ctx, user._id, totals);
+    }
+    if (removed > 0 && state) {
+      await ctx.db.patch(state._id, {
+        balance: Math.round(balance * 1e6) / 1e6,
+        // The state scalar mirrors the live, net-of-gas totals, so the paper
+        // credit the old figure carried is dropped rather than reversed row
+        // by row (a purge only deletes paper).
+        lifetimePnl: lifetimeByChain
+          ? sumChainTotals(lifetimeByChain)
+          : state.lifetimePnl,
+        payoutsTotal: Math.round(payoutsTotal * 1e6) / 1e6,
+        payoutsCount,
+      });
     }
     return {
       removed,

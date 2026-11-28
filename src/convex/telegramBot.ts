@@ -3070,7 +3070,7 @@ export const handleUpdate = internalAction({
             `• Scans today ${st.scansToday} · last scan ${lastScan} · opportunities ${st.openOpportunities}`,
             `• Scan budget (this chat): BNB ${cooldownStateLabel(scanSlotCooldown(chat, "bnb", "scan", now))} · SOL ${cooldownStateLabel(scanSlotCooldown(chat, "sol", "scan", now))}`,
             `• Routes budget (this chat): BNB ${cooldownStateLabel(scanSlotCooldown(chat, "bnb", "routes", now))} · SOL ${cooldownStateLabel(scanSlotCooldown(chat, "sol", "routes", now))}`,
-            `• Executions today ${st.executionsToday} · wins ${st.successesToday} (${st.successRate}%) · lifetime PnL +${fmtNum(st.lifetimePnl)}`,
+            `• Executions today ${st.executionsToday} · wins ${st.successesToday} (${st.successRate}%) · lifetime PnL ${st.lifetimePnl >= 0 ? "+" : "−"}${fmtNum(Math.abs(st.lifetimePnl))} (live, net of gas)`,
             "",
             `• Webhook: ${row?.webhookOk === true ? "✅ registered" : row?.webhookOk === false ? "❌ failing (self-heal retries)" : "unknown (self-heal pending)"}`,
             `• Bot: ${row?.botUsername ? `@${row.botUsername}` : "not stamped yet"} · linked chats ${linked.length}`,

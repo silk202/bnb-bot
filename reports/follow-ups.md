@@ -5164,3 +5164,116 @@ Verified against the code, not from memory:
    untouched.
 8. Push still needs a token with Contents: write (the restored worktree has no
    credentials).
+
+## Round 56 — fixed the lifetime write, made per-chain totals exact, split the win rate
+
+### 1. The lifetime write is the materialized live total now
+
+`applyExecution` (`src/convex/terminal.ts`) patched the terminal state with
+
+    lifetimePnl: state.lifetimePnl + (isSuccess ? args.amountBnb : 0)
+
+before the ledger row was even inserted: every success counted — paper fills
+included — no gas term, and no read back from the materialized totals. The state
+scalar therefore drifted from every other PnL readout, permanently.
+
+It now mirrors `pnlStats` — live rows only (`isLiveTxHash`), net of the gas the
+receipt recorded, re-derived on every write (`sum(byChain)` after
+`bumpPnlStats`). The patch moved after the row insert, inside the same
+transaction, so the fold counts the row it just wrote.
+
+`_legacyBody` — a dead second copy of the same write path (166 lines) carrying
+the identical bug — is deleted instead of fixed twice.
+
+### 2. Per-chain totals are exact per chain
+
+`pnlStats` gained an optional `byChain` map, filled by `foldPnlRow` (the one fold
+every readout already uses): `byChain[chain] += profit − gas`, live rows only.
+`computeFleetMetrics` uses it, so the `evm (aggregate)` guess disappears — every
+EVM chain and Solana come out in their own unit.
+
+Backfill: a stats doc written before the map is rebuilt from the LIVE rows on
+the next execution (live rows are never pruned — retention deletes paper only),
+deliberately not by re-folding everything, because that would drop the SIM
+totals of paper rows the sweep already deleted.
+
+`purgeCorruptedSolPaper` no longer subtracts paper credits from `lifetimePnl`
+(that arithmetic belonged to the paper-inclusive meaning). It updates `byChain`
+by delta and re-mirrors the state scalar from the live totals.
+
+### 3. The win rate is split
+
+The channel's fleet line counts live and paper wins together, so the board now
+prints `Win rate, split: live 75% (3/4) · paper 80% (8/10)` under it, from the
+same counters; a mode with no executions reads `— (0/0)`, never 0 % or 100 %.
+`fmtWinRate` in `src/lib/telegram.ts` is the single rule; the Signals "Operating
+metrics" card shows the combined rate plus both halves, and Telegram `/dashboard`
+carries the same split line (the four split counters are now stored on
+`telegramSignals.metrics`, optional so older signals still validate).
+
+### 4. Code review of Rounds 51–55 (findings)
+
+1. **Lifetime write credited paper and ignored gas** — fixed (Round 55 follow-up 1).
+2. **`_legacyBody` duplicated that write** — deleted (Round 55 follow-up 3).
+3. **Per-chain lifetime stopped at `evm (aggregate)`** — fixed via
+   `pnlStats.byChain` (Round 55 follow-up 6).
+4. **The purge reversed paper credits from a figure that no longer contains
+   them** — fixed; it re-mirrors from the live totals.
+5. **`+${fmtNum(lifetimePnl)}`** in `/status` and the BNB/SOL cards would print
+   `+−0.002` now that lifetime can be negative (a reverted live tx pays gas and
+   earns nothing) — all three use a signed formatter.
+6. **The Signals card win rate was the combined fleet rate** — a paper-only day
+   read as 100 % wins (Round 55 follow-up 5). Fixed.
+7. **`resetAccount` zeroes the state scalar but not `pnlStats`** — unchanged;
+   resetting the practice account must not erase live history, and deleting the
+   stats doc would force a full re-fold of the ledger. Recorded.
+8. **`state.lifetimePnl` still mixes units** on a state that runs BNB and SOL —
+   it is a cross-chain scalar by construction, never rendered as a currency.
+   Recorded, not "fixed" by guessing a chain for it.
+9. **`onChainToday = liveWinsToday`** is still misnamed and read by nothing —
+   unchanged (kept for stored-signal shape).
+10. **`botPnlSummary.simGross = stats.simNet`** — unchanged; every downstream
+    label says net. Recorded.
+11. **`amountBnb` / `gasUsedBnb` are misnomers on Solana rows** — unchanged; the
+    rename touches ~40 call sites plus the stored schema.
+
+### Changes
+
+- `src/convex/terminal.ts`: `PnlTotals.byChain`, chain bucket in `foldPnlRow`,
+  `addChainMaps` / `subtractChainMaps` / `sumChainTotals`, `bumpPnlStats`
+  backfill, `applyExecution` writes the scalar from the materialized totals,
+  purge re-mirror, `_legacyBody` removed.
+- `src/convex/schema.ts`: `pnlStats.byChain`; `telegramSignals.metrics` split
+  counters (both optional).
+- `src/convex/signals.ts`: per-chain lifetime from `byChain` (Solana/EVM split
+  only for docs that predate it); split counters persisted with each signal.
+- `src/lib/telegram.ts`: `fmtWinRate` + the board's `Win rate, split` line.
+- `src/lib/telegramBot.ts`: `MetricsLite` split fields, dashboard split line,
+  `fmtSignedNum` for the terminal cards.
+- `src/convex/telegramBot.ts`: `/status` lifetime PnL keeps its sign and says
+  it is live and net of gas.
+- `src/pages/terminal/Signals.tsx`: combined + live + paper win rates.
+- `TELEGRAM.md`: lifetime source and backfill, win-rate rule.
+- `src/lib/__tests__/telegram.test.ts`: split fixture made self-consistent
+  (live 3/4, paper 8/10), exact body assertion, new split/`fmtWinRate` test.
+
+### Checks
+
+- `bun run typecheck` — 0
+- `bun test src/lib/__tests__/telegram.test.ts src/lib/__tests__/telegram-menu.test.ts`
+  — 56 pass / 0 fail (1 new test)
+- `bun run check:telegram-docs` — ok (40 menu commands documented, 39 on /help)
+- Nothing was deployed and no production data was touched.
+
+### Follow-ups
+
+1. `resetAccount` vs `pnlStats`: decide whether a reset clears the materialized
+   totals (today it zeroes only the state mirror).
+2. Rename `amountBnb`/`gasUsedBnb` to native-neutral names before any public API
+   exposes them.
+3. A stats doc still shows `evm (aggregate)` on the fleet board until its next
+   execution (or a purge/retention rebuild) backfills `byChain` — real data, just
+   not yet split; it is never attributed to a guessed chain.
+4. Deploy is still blocked by the Convex free-plan function limit; the webhook
+   needs re-registering after any deploy, and `shiny-bulldog-311` stays untouched.
+5. Push still needs a token with Contents: write (this worktree has none).

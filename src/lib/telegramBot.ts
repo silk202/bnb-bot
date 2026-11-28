@@ -11,7 +11,7 @@
  * complete secure pairing before anything beyond /start /pair /help works.
  */
 
-import { nativeUnitForChain } from "./telegram";
+import { fmtWinRate, nativeUnitForChain } from "./telegram";
 
 // ---------------------------------------------------------------------------
 // Types shared with the backend
@@ -1129,6 +1129,14 @@ export function fmtNum(n: number, maxFrac = 4): string {
   return n.toLocaleString("en-US", { maximumFractionDigits: maxFrac });
 }
 
+/**
+ * A PnL figure that can be negative — live net of gas — keeps its sign. The
+ * old `+${fmtNum(...)}` reads "+−0.002" the moment a day loses money.
+ */
+export function fmtSignedNum(n: number, maxFrac = 4): string {
+  return `${n < 0 ? "−" : "+"}${fmtNum(Math.abs(n), maxFrac)}`;
+}
+
 export function fmtUsd(n: number): string {
   if (n >= 1_000_000) return `$${(n / 1_000_000).toFixed(2)}M`;
   if (n >= 1_000) return `$${(n / 1_000).toFixed(1)}K`;
@@ -1198,6 +1206,11 @@ export interface MetricsLite {
   netPnlByChainToday?: Record<string, number>;
   /** All-time live PnL per chain, net of the real gas burned. */
   lifetimePnlByChain?: Record<string, number>;
+  /** Today's live/paper split — absent in a snapshot from an older build. */
+  liveExecutionsToday?: number;
+  paperExecutionsToday?: number;
+  liveWinsToday?: number;
+  paperWinsToday?: number;
   openOpportunities: number;
   scansToday: number;
   liveCount: number;
@@ -1246,6 +1259,15 @@ export function dashboardMessage(
     chainPnlLine("PnL today, net of gas", metrics.netPnlByChainToday),
     chainPnlLine("Lifetime, live only, net of gas", metrics.lifetimePnlByChain),
   ].filter((line): line is string => line !== null);
+  // Fleet wins mix live fills with paper model outcomes; the split is the only
+  // rate that can be read as performance. Absent fields print no line at all.
+  const winRateSplit =
+    metrics.liveWinsToday === undefined ||
+    metrics.paperWinsToday === undefined ||
+    metrics.liveExecutionsToday === undefined ||
+    metrics.paperExecutionsToday === undefined
+      ? null
+      : `• Win rate, split: live ${fmtWinRate(metrics.liveWinsToday, metrics.liveExecutionsToday)} · paper ${fmtWinRate(metrics.paperWinsToday, metrics.paperExecutionsToday)}`;
   return {
     text: [
       "⚡ **FlashBolt Dashboard**",
@@ -1262,6 +1284,7 @@ export function dashboardMessage(
       "🕸 **Fleet**",
       `• Terminals ${metrics.activeTerminals} · bots ${metrics.runningBots} · live ${metrics.liveCount}`,
       `• Executions today ${metrics.executionsToday} · wins ${metrics.successesToday} (${metrics.winRate}%)`,
+      ...(winRateSplit ? [winRateSplit] : []),
       ...pnlLines,
       `• Opportunities ${metrics.openOpportunities} · scans ${metrics.scansToday}`,
       `• Networks ${metrics.networks.mainnet} mainnet / ${metrics.networks.testnet} testnet · chains ${metrics.chains.length}`,
@@ -1333,7 +1356,7 @@ export function bnbMessage(s: TerminalStateLite): { text: string; keyboard: TgKe
       "",
       `🤖 Bot: ${s.botRunning ? "🟢 RUNNING" : "🔴 stopped"} · Mode: ${s.mode === "live" ? "🔴 LIVE" : "📄 paper"}`,
       `🌐 Network: ${s.network} · Chain: ${s.chainKey}`,
-      `💵 Balance: ${fmtNum(s.balance)} ${sym} · Lifetime PnL +${fmtNum(s.lifetimePnl)}`,
+      `💵 Balance: ${fmtNum(s.balance)} ${sym} · Lifetime PnL ${fmtSignedNum(s.lifetimePnl)}`,
       `📈 Today: ${s.executionsToday} execs · ${s.successesToday} wins (${s.successRate}%) · scans ${s.scansToday}`,
       `🎯 Opportunities: ${s.openOpportunities}`,
       "",
@@ -1373,7 +1396,7 @@ export function solMessage(s: TerminalStateLite): { text: string; keyboard: TgKe
       "☀️ **SOL FlashBolt**",
       "",
       `🤖 Bot: ${(s.solBotRunning ?? s.botRunning) ? "🟢 RUNNING" : "🔴 stopped"} · Network: ${s.solNetwork ?? "mainnet"}`,
-      `💵 Balance: ${fmtNum(s.balance)} SOL · Lifetime PnL +${fmtNum(s.lifetimePnl)}`,
+      `💵 Balance: ${fmtNum(s.balance)} SOL · Lifetime PnL ${fmtSignedNum(s.lifetimePnl)}`,
       "",
       "**Sniper settings**",
       `• Buy ${fmtNum(s.solBuyAmountSol ?? 0, 3)} SOL · sell ${fmtNum(s.solSellAmountPct ?? 0, 0)}%`,
