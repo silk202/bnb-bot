@@ -4,6 +4,7 @@ import {
   buildTelegramPayload,
   buildTradeAlert,
   foldDayMetrics,
+  fmtLifetimeByChain,
   fmtWinRate,
   isChannelAllowed,
   isLiveTxHash,
@@ -430,6 +431,21 @@ describe("buildSignalMessage — the session dashboard delivered to the channel"
       "Lifetime PnL, live only, net of gas (never summed): bsc +1.2000 BNB · solana −0.4000 SOL",
     );
     expect(msg.body).not.toContain("0.8000");
+  });
+
+  test("lifetime figures carry a unit, and an aggregate says it has none", () => {
+    expect(fmtLifetimeByChain({ bsc: 1.2, solana: -0.4 }, 0)).toBe(
+      "bsc +1.2000 BNB · solana −0.4000 SOL",
+    );
+    // The EVM aggregate is never given one chain's ticker.
+    expect(fmtLifetimeByChain({ evm: 2.5 }, 2.5)).toBe(
+      "evm (aggregate) +2.5000 (no single unit)",
+    );
+    // A bare cross-chain scalar is labelled mixed, not "BNB".
+    expect(fmtLifetimeByChain(undefined, 3)).toBe(
+      "+3.0000 (all chains, mixed units)",
+    );
+    expect(fmtLifetimeByChain({}, 0)).toBe("—");
   });
 
   test("a solana-only day is never labelled BNB", () => {

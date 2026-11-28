@@ -408,7 +408,15 @@ export default function Bot() {
             {[
               { icon: <RefreshCw className="size-4" />, value: String(state?.scansToday ?? 0), label: "scans today" },
               { icon: <Radio className="size-4" />, value: String(state?.openOpportunities ?? 0), label: "open routes" },
-              { icon: <TrendingUp className="size-4" />, value: (state?.lifetimePnl ?? 0).toFixed(2), label: "lifetime PnL" },
+              {
+                icon: <TrendingUp className="size-4" />,
+                // Unit-labelled and single-family: the live EVM net of gas (the
+                // same figure as the Cumulative P&L card below). The state's
+                // `lifetimePnl` scalar is never shown here — it can hold both
+                // BNB and SOL, so it is not a currency.
+                value: `${(pnlSummary?.netPnl ?? 0) >= 0 ? "+" : "−"}${Math.abs(pnlSummary?.netPnl ?? 0).toFixed(4)} ${chain.nativeSymbol}`,
+                label: "lifetime PnL · live net",
+              },
               { icon: <Activity className="size-4" />, value: String(state?.executionsToday ?? 0), label: "trades today" },
               { icon: <Wallet className="size-4" />, value: (state?.payoutsTotal ?? 0).toFixed(2), label: "payouts BNB" },
             ].map((s) => (

@@ -33,7 +33,7 @@ function fmtAgo(ts: number): string {
 }
 
 export default function SolHistory() {
-  const { state, executions, resetAccount, liveOnly } = useTerminal();
+  const { state, executions, pnlSummary, resetAccount, liveOnly } = useTerminal();
   const reset = useMutation(api.terminal.resetAccount);
   // Kind filter — LIVE = real on-chain txHash; SIM = paper (no broadcast,
   // including `sim-` pseudo-hash trail markers). Starts from the GLOBAL
@@ -271,9 +271,13 @@ export default function SolHistory() {
           )}
           {state && (
             <p className="mt-4 text-[11px] text-muted-foreground">
-              Paper balance {state.balance.toFixed(4)} · lifetime PnL{" "}
-              {state.lifetimePnl.toFixed(4)} SOL-equivalent · the trail is the
-              same honest record the BNB terminal keeps, scoped per chain.
+              Paper balance {state.balance.toFixed(4)} SOL · live lifetime PnL{" "}
+              <span className="font-mono font-semibold text-foreground">
+                {(pnlSummary?.solNetPnl ?? 0) >= 0 ? "+" : "−"}
+                {Math.abs(pnlSummary?.solNetPnl ?? 0).toFixed(4)} SOL
+              </span>{" "}
+              (net of gas, live fills only) · the trail is the same honest record
+              the BNB terminal keeps, scoped per chain.
             </p>
           )}
         </CardContent>

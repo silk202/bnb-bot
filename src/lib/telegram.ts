@@ -311,8 +311,9 @@ export interface FleetMetrics {
   netPnlByChainToday?: Record<string, number>;
   /**
    * All-time live PnL per chain, net of the real gas burned, in each chain's
-   * own native unit. `terminalStates.lifetimePnl` is not the source: it credits
-   * paper fills too and carries no gas total.
+   * own native unit — from `pnlStats.byChain`. `terminalStates.lifetimePnl` is
+   * only a cross-chain mirror of that total (one scalar, mixed units): never
+   * the source, and never printed as a currency.
    */
   lifetimePnlByChain?: Record<string, number>;
   networks: { mainnet: number; testnet: number };
@@ -599,6 +600,31 @@ export function fmtWinRate(
   return `${Math.round((wins / executions) * 100)}% (${wins}/${executions})`;
 }
 
+/**
+ * Lifetime PnL labelled with the unit each figure is really in. The per-chain
+ * map wins: `bsc` is BNB, `solana` is SOL, and the chains are joined rather
+ * than summed. A bucket with no single unit (`evm`) keeps its amount and says
+ * so; a bare cross-chain scalar is labelled mixed instead of borrowing one
+ * chain's ticker.
+ */
+export function fmtLifetimeByChain(
+  byChain: Record<string, number> | null | undefined,
+  fallbackScalar: number,
+): string {
+  if (!byChain) {
+    return `${fmtSignedPnl(fallbackScalar)} (all chains, mixed units)`;
+  }
+  const entries = Object.entries(byChain).sort(([a], [b]) => a.localeCompare(b));
+  if (entries.length === 0) return "—";
+  return entries
+    .map(([chain, net]) => {
+      const unit = nativeUnitForChain(chain);
+      const label = chain === "evm" ? "evm (aggregate)" : chain;
+      return `${label} ${fmtSignedPnl(net)}${unit ? ` ${unit}` : " (no single unit)"}`;
+    })
+    .join(" · ");
+}
+
 function fmtUsd(n: number): string {
   if (n >= 1_000_000) return `$${(n / 1_000_000).toFixed(2)}M`;
   if (n >= 1_000) return `$${(n / 1_000).toFixed(1)}K`;
@@ -727,15 +753,9 @@ export function buildSignalMessage(
   // Lifetime PnL is chain-scoped too, and it is the live-only total net of the
   // gas its receipts recorded — never one figure summed over different chains.
   const lifetimeByChain = metrics.lifetimePnlByChain ?? {};
-  const lifetimeKeys = Object.keys(lifetimeByChain).sort();
-  if (lifetimeKeys.length > 0) {
-    const parts = lifetimeKeys.map((chain) => {
-      const unit = nativeUnitForChain(chain);
-      const label = chain === "evm" ? "evm (aggregate)" : chain;
-      return `${label} ${fmtSignedPnl(lifetimeByChain[chain])}${unit ? ` ${unit}` : ""}`;
-    });
+  if (Object.keys(lifetimeByChain).length > 0) {
     pnlLines.push(
-      `  • Lifetime PnL, live only, net of gas (never summed): ${parts.join(" · ")}`,
+      `  • Lifetime PnL, live only, net of gas (never summed): ${fmtLifetimeByChain(lifetimeByChain, metrics.lifetimePnl)}`,
     );
   }
   const terminalSplit =

@@ -393,11 +393,16 @@ export default function Overview() {
   // per session (ref guard) — Convex mutations are free of side effects.
   const backfillDone = useRef(false);
   const backfillExecutionMethods = useMutation(api.terminal.backfillExecutionMethods);
+  const backfillPnlByChain = useMutation(api.terminal.backfillPnlByChain);
   useEffect(() => {
     if (backfillDone.current) return;
     backfillDone.current = true;
     void backfillExecutionMethods().catch(() => undefined);
-  }, [backfillExecutionMethods]);
+    // Fills the per-chain lifetime map once for a stats doc that predates it:
+    // the backfill is maintenance, so the execution write never pays for its
+    // full-history scan. One point read + early return once it is done.
+    void backfillPnlByChain().catch(() => undefined);
+  }, [backfillExecutionMethods, backfillPnlByChain]);
   const series = useMemo(
     () => buildPnlSeries(executions),
     [executions],

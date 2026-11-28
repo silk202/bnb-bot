@@ -11,7 +11,7 @@
  * complete secure pairing before anything beyond /start /pair /help works.
  */
 
-import { fmtWinRate, nativeUnitForChain } from "./telegram";
+import { fmtLifetimeByChain, fmtWinRate, nativeUnitForChain } from "./telegram";
 
 // ---------------------------------------------------------------------------
 // Types shared with the backend
@@ -1251,7 +1251,10 @@ export function dashboardMessage(
     const parts = keys.map((chain) => {
       const unit = nativeUnitForChain(chain);
       const value = buckets![chain];
-      return `${chain} ${value >= 0 ? "+" : ""}${fmtNum(value)}${unit ? ` ${unit}` : ""}`;
+      const label = chain === "evm" ? "evm (aggregate)" : chain;
+      // A bucket with no single native unit says so instead of borrowing a
+      // ticker from one of the chains it sums.
+      return `${label} ${value >= 0 ? "+" : "−"}${fmtNum(Math.abs(value))}${unit ? ` ${unit}` : " (no single unit)"}`;
     });
     return `• ${label}${keys.length > 1 ? " (per chain, never summed)" : ""}: ${parts.join(" · ")}`;
   };
@@ -1320,6 +1323,8 @@ export interface TerminalStateLite {
   liveReady: boolean;
   balance: number;
   lifetimePnl: number;
+  /** Live per-chain lifetime map — the unit-correct figure, when it exists. */
+  lifetimePnlByChain?: Record<string, number> | null;
   executionsToday: number;
   successesToday: number;
   successRate: number;
@@ -1348,6 +1353,19 @@ export interface TerminalStateLite {
   solMinLiquidityUsd?: number;
 }
 
+/**
+ * One terminal's lifetime PnL, unit-labelled. With the live per-chain map the
+ * card shows its OWN chain's figure in that chain's unit; without it the scalar
+ * is labelled for what it is — a sum across chains, not one currency.
+ */
+function chainLifetime(s: TerminalStateLite, chain: string): string {
+  if (s.lifetimePnlByChain) {
+    const unit = nativeUnitForChain(chain);
+    return `${fmtSignedNum(s.lifetimePnlByChain[chain] ?? 0)}${unit ? ` ${unit}` : ""}`;
+  }
+  return `${fmtSignedNum(s.lifetimePnl)} (all chains, mixed units)`;
+}
+
 export function bnbMessage(s: TerminalStateLite): { text: string; keyboard: TgKeyboard } {
   const sym = s.chainKey === "bsc" ? "BNB" : "ETH/AVAX";
   return {
@@ -1356,7 +1374,7 @@ export function bnbMessage(s: TerminalStateLite): { text: string; keyboard: TgKe
       "",
       `🤖 Bot: ${s.botRunning ? "🟢 RUNNING" : "🔴 stopped"} · Mode: ${s.mode === "live" ? "🔴 LIVE" : "📄 paper"}`,
       `🌐 Network: ${s.network} · Chain: ${s.chainKey}`,
-      `💵 Balance: ${fmtNum(s.balance)} ${sym} · Lifetime PnL ${fmtSignedNum(s.lifetimePnl)}`,
+      `💵 Balance: ${fmtNum(s.balance)} ${sym} · Lifetime PnL ${chainLifetime(s, s.chainKey)}`,
       `📈 Today: ${s.executionsToday} execs · ${s.successesToday} wins (${s.successRate}%) · scans ${s.scansToday}`,
       `🎯 Opportunities: ${s.openOpportunities}`,
       "",
@@ -1396,7 +1414,7 @@ export function solMessage(s: TerminalStateLite): { text: string; keyboard: TgKe
       "☀️ **SOL FlashBolt**",
       "",
       `🤖 Bot: ${(s.solBotRunning ?? s.botRunning) ? "🟢 RUNNING" : "🔴 stopped"} · Network: ${s.solNetwork ?? "mainnet"}`,
-      `💵 Balance: ${fmtNum(s.balance)} SOL · Lifetime PnL ${fmtSignedNum(s.lifetimePnl)}`,
+      `💵 Balance: ${fmtNum(s.balance)} SOL · Lifetime PnL ${chainLifetime(s, "solana")}`,
       "",
       "**Sniper settings**",
       `• Buy ${fmtNum(s.solBuyAmountSol ?? 0, 3)} SOL · sell ${fmtNum(s.solSellAmountPct ?? 0, 0)}%`,

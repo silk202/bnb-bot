@@ -5277,3 +5277,104 @@ carries the same split line (the four split counters are now stored on
 4. Deploy is still blocked by the Convex free-plan function limit; the webhook
    needs re-registering after any deploy, and `shiny-bulldog-311` stays untouched.
 5. Push still needs a token with Contents: write (this worktree has none).
+
+## Round 57 — backfill off the write path, unit-labelled lifetime, review of Rounds 51–56
+
+### 1. The by-chain backfill is maintenance, not a write
+
+Round 56 rebuilt `pnlStats.byChain` from a full-history live-row scan inside
+`bumpPnlStats` — i.e. inside every execution write that found the map missing.
+That put a whole-ledger read on the hot path (and a second scan alongside the
+cold-start fold).
+
+The scan is gone from the write path. `bumpPnlStats` now extends `byChain` only
+when the doc already has it; a doc that predates the map is filled by a new
+`backfillPnlByChain` mutation — one point read and an early return once it is
+done, one exact fold otherwise — which also re-mirrors the state scalar. It runs
+from the Overview mount (next to the existing method backfill) and from
+`purgeCorruptedSolPaper`, which already has every row in memory and so fills the
+map for free.
+
+`applyExecution` no longer adds live deltas to a doc without the map: the legacy
+base **already contains those rows** (the old write added every success), so
+incrementing it would double count. The scalar is left untouched until the
+backfill rewrites it, and every board reads the exact per-chain figure from the
+same stats doc meanwhile.
+
+### 2. Lifetime is unit-labelled everywhere
+
+- `fmtLifetimeByChain` in `src/lib/telegram.ts` is the one renderer: per-chain
+  figures carry their chain's unit, an aggregate bucket prints
+  `evm (aggregate) … (no single unit)`, and a bare scalar prints
+  `(all chains, mixed units)` instead of borrowing a ticker.
+- Channel board, `/dashboard`, `/status`, the Signals card and the bot's
+  `/bnb` / `/sol` cards all use it. `botGetState` now returns the state plus the
+  live per-chain map (additive — every existing call site is unchanged), so
+  `/bnb` shows `byChain[chainKey]` in BNB/ETH and `/sol` shows `byChain.solana`
+  in SOL.
+- `Bot.tsx`'s stat card no longer shows the cross-chain scalar: it shows the
+  live EVM net with `chain.nativeSymbol`, the same figure as the Cumulative P&L
+  card below it. `SolHistory`'s "SOL-equivalent" scalar is replaced by
+  `pnlSummary.solNetPnl` (live, net of gas) in SOL.
+
+### 3. Code review (Rounds 51–56, this change set)
+
+1. **Double counting in my first cut** — "legacy base + live deltas" re-added
+   rows the legacy base already counted. Caught in review, fixed to freeze the
+   scalar until the backfill.
+2. **Full-history scan on the execution write** — moved to maintenance (above).
+3. **`botGetState` returned the raw doc**, so no bot card could be unit-labelled
+   — now returns the live map alongside it.
+4. **`solMessage` printed the cross-chain scalar beside a SOL balance** — now
+   `byChain.solana`, or an explicit "all chains, mixed units" fallback.
+5. **`Bot.tsx` stat card showed the mixed scalar** — now the live EVM net with
+   its unit.
+6. **`SolHistory` called the mixed scalar "SOL-equivalent"** — now the live SOL
+   net from `pnlSummary`.
+7. **`evm` buckets rendered with no unit and a bare label** — now
+   `evm (aggregate) … (no single unit)` on the channel board, `/dashboard` and
+   the Signals card.
+8. **`pnlMessage` (Telegram `/pnl`) still prints nets with no ticker** —
+   unchanged: each block is headed "BNB FlashBolt" / "SOL FlashBolt", so the
+   unit is the section. Recorded.
+9. **`pnlSummary.netPnl` is the EVM aggregate**, and `Bot.tsx` labels it with
+   the current chain's symbol — true while the fleet runs one EVM chain, the
+   same caveat the Cumulative card always had. Recorded.
+10. **A stats doc that has not been backfilled leaves `state.lifetimePnl`
+    stale** — it is labelled as a mixed scalar wherever it still appears and is
+    never used for per-chain figures. Recorded.
+11. **`resetAccount` still zeroes the state scalar but not `pnlStats`** —
+    unchanged (Round 56 finding 7).
+
+### Changes
+
+- `src/convex/terminal.ts`: `backfillPnlByChain` mutation, delta-only
+  `bumpPnlStats`, frozen scalar without the map, purge fills a missing map for
+  free, `botGetState` returns the live per-chain map.
+- `src/lib/telegram.ts`: `fmtLifetimeByChain`, board lifetime line uses it.
+- `src/lib/telegramBot.ts`: `chainLifetime` for the terminal cards, capability
+  for a null map, `evm (aggregate) … (no single unit)` in `/dashboard`.
+- `src/convex/telegramBot.ts`: `/status` lifetime is unit-labelled.
+- `src/pages/terminal/{Bot,Signals,SolHistory,Overview}.tsx`: unit-labelled
+  figures; Overview triggers the backfill once per session.
+- `TELEGRAM.md`: backfill is maintenance, units are explicit.
+- `src/lib/__tests__/telegram.test.ts`: unit-label test (per chain, aggregate,
+  bare scalar, empty map).
+
+### Checks
+
+- `bun run typecheck` — 0
+- `bun test src/lib/__tests__/telegram.test.ts src/lib/__tests__/telegram-menu.test.ts`
+  — 57 pass / 0 fail
+- `bun run check:telegram-docs` — ok (40 menu commands documented, 39 on /help)
+- Nothing deployed; no production data touched.
+
+### Follow-ups
+
+1. `pnlSummary` still returns one EVM aggregate; exposing `byChain` there would
+   let every in-app readout drop the "single EVM chain" caveat.
+2. `resetAccount` vs `pnlStats` (unchanged from Round 56).
+3. Rename `amountBnb`/`gasUsedBnb` to native-neutral names.
+4. Deploy still blocked by the Convex free-plan function limit; webhook needs
+   re-registering; `shiny-bulldog-311` untouched.
+5. Push still needs a token with Contents: write.

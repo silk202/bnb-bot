@@ -398,8 +398,10 @@ export default function Signals() {
                       return (
                         <StatRow
                           key={chain}
-                          label={`Lifetime PnL · ${chain === "evm" ? "EVM aggregate" : chain}`}
-                          value={`${net >= 0 ? "+" : "−"}${Math.abs(net).toFixed(4)}${unit ? ` ${unit}` : ""}`}
+                          label={`Lifetime PnL · ${chain === "evm" ? "evm (aggregate)" : chain}`}
+                          // A bucket with no single native unit says so rather
+                          // than borrowing one chain's ticker.
+                          value={`${net >= 0 ? "+" : "−"}${Math.abs(net).toFixed(4)}${unit ? ` ${unit}` : " (no single unit)"}`}
                         />
                       );
                     })}

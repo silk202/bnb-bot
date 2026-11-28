@@ -214,11 +214,19 @@ The channel is a record, so every post states what really happened:
   prunes paper only), so that map covers the whole history and separates
   `bsc`/`ethereum`/`arbitrum`/`polygon` from `solana` — an EVM total no longer
   has to be guessed into a chain. A doc written before the map existed is
-  backfilled from the live rows on its next execution; until then its Solana /
-  EVM split is printed as `evm (aggregate)` with no unit. The state's
-  `terminalStates.lifetimePnl` is a mirror of the same live, net-of-gas total
-  (it used to add every success, paper fills included, with no gas term); it is
-  one scalar across chains, so it is never printed as a currency.
+  filled by `backfillPnlByChain` — a maintenance mutation run from the Overview
+  mount and by the SOL ledger purge (which already has every row in memory) —
+  never by an execution write: the hot path does not pay for a full-history
+  scan, and the scalar is left as it is rather than incremented twice. Until
+  then the doc's Solana / EVM split is printed as `evm (aggregate)`.
+
+  The state's `terminalStates.lifetimePnl` is a mirror of the same live,
+  net-of-gas total; it is one scalar across chains, so it is never printed as a
+  currency. Wherever a lifetime figure is printed it carries the unit it is
+  really in: `bsc +1.2000 BNB`, `solana −0.4000 SOL`, and a bucket with no
+  single unit reads `evm (aggregate) +2.5000 (no single unit)`; a bare
+  cross-chain scalar reads `+3.0000 (all chains, mixed units)`. The bot's
+  per-chain cards (`/bnb`, `/sol`) now show their own chain's figure.
 
 ## Verification
 
