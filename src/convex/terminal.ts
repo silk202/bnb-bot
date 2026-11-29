@@ -1326,12 +1326,15 @@ export const listExecutions = query({
     return rows.map((r) => {
       const amountNative = nativeAmountOf(r);
       const gasUsedNative = nativeGasOf(r);
+      const payoutNative = payoutNativeOf(r);
       return {
         ...r,
         amountNative,
         gasUsedNative,
+        payoutNative,
         amountBnb: amountNative,
         gasUsedBnb: gasUsedNative,
+        payoutBnb: payoutNative,
       };
     });
   },

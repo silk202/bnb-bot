@@ -6057,3 +6057,97 @@ out; the app's real rule is an allowlist of exactly two deployments
 4. `.task-baseline` still records the last platform build stamp of the
    deployment this round removed from the app; delete it if the pinned-check
    ledger is no longer wanted.
+
+## Round 64 — 2026-11-29 · the `gate:operatorLogin` Server Error: why it reads as gibberish, and the detector that could never fire
+
+**1. The report is the deployment being disabled — verified live, not assumed.**
+The pasted failure was
+
+```
+[CONVEX A(gate:operatorLogin)] [Request ID: 9358007fb629767a] Server Error
+Called by client
+```
+
+Two read-only calls to the two deployments (no login attempted, no slot spent)
+say the same thing for a query Round 63 never touched:
+
+- `pastel-pelican-634` (dev) → `{"status":"error","errorMessage":"[Request ID: …]
+  Server Error\nYou have exceeded the free plan limits, so your deployments have
+  been disabled. …"}`
+- `flexible-frog-776` (prod) → `{"status":"error","errorMessage":"[Request ID: …]
+  Server Error"}` — the plan sentence is redacted entirely.
+
+Driving the real client library against production reproduced the operator's
+string exactly: `"… Server Error\n  Called by client"` (two leading spaces
+before `Called by`). So no function runs, no credential is checked, and no
+deploy from this repo can change it. This is Round 20 #1 again, still open on
+the owner's side (upgrade or support@convex.dev).
+
+**2. Round 63 did not cause it — and the review found one real gap.** The
+rename round does not touch `gate.ts`, `rateLimit.ts` or the login path; the
+serving failure hits every function. Reviewing it against its own promise ("a
+page bundle built before the rename keeps showing real numbers") found the
+payout half of the projection missing: `listExecutions` echoed `amountNative` /
+`gasUsedNative` as both names but passed `payout*` through untouched, so a tab
+opened before Round 63 shows no payout for rows written after it. The
+projection now resolves `payoutNative` through `payoutNativeOf` and echoes it as
+`payoutBnb` too, exactly like the amount and the gas. Everything else in the
+round checks out: `applyExecution` writes `payoutNative`, both recorders accept
+`payoutNative` *and* the legacy `payoutBnb` and resolve them once, every reader
+folds through the accessor, `purgeCorruptedSolPaper` reverses through it, and no
+stored row was rewritten.
+
+**3. The actual defect was on the client: the outage detector could only match a
+sentence production deletes.** `backend-outage.ts` keyed on the literal text
+"exceeded the free plan limits". Production never sends it, so:
+
+- `isBackendPausedError` was false for the real failure, so the standby screen
+  and its recovery probe never engaged (`BackendPausedBoundary` re-threw to the
+  debug wall, `Gate` never marked the outage);
+- `userSafeBackendError` fell through to `err.message`, so the operator got the
+  raw envelope — which reads like a rejected login when nothing was checked.
+
+Round 20 logged exactly this as follow-up #8 ("give `backend-outage.ts`
+something to detect") and it was never done. It is now:
+
+- `convexPlatformFailure(err)` recognises the envelope (`[CONVEX A(fn)]
+  [Request ID: …] Server Error`, the shorter HTTP-API form, and the flattened
+  paste) and returns the request id, but **only when nothing else is in the
+  payload** — an app rejection carries `Uncaught Error: …` and is never
+  laundered into an outage, and the plan-limit body keeps its own path.
+- `backendUnavailableMessage(requestId)` says the request never reached the app,
+  nothing typed was checked, and prints the reference for support.
+- `userSafeBackendError` uses that copy, and strips the envelope from genuine
+  app rejections (`Invalid passphrase.` instead of the three-line envelope).
+- `Gate.tsx` has one `describeAuthError` for operator login, subscriber login
+  and the three forgot-passphrase steps: stale bundle → reload notice,
+  unreachable deployment → outage copy **and** `markBackendOutage()` so the rest
+  of the app stands by and the recovery probe runs; `OperatorConsole`'s registry
+  unlock (the same action) uses the same mapping.
+
+**4. Verified, not viewed.** `bun run typecheck` → 0. `bun test` → 930 pass / 0
+fail across 76 files, including the exact operator string, its flattened form,
+the prod HTTP form, and the negatives (`Uncaught Error: Invalid passphrase.`
+stays an app error and keeps its sentence). `eslint` on the two library files is
+clean; the two page files still carry their pre-existing react-hooks findings
+(17, identical at HEAD) and the pre-existing unused `grant` in `Gate.tsx`. No
+page was opened in a browser for this round.
+
+**Still blocked / next.** Both deployments stay disabled until the owner
+upgrades the Convex plan or reaches support; only then does a deploy make the
+login itself work again. Once serving is back, `scripts/operator-login.mjs` is
+the end-to-end proof (it spends one of the five login slots).
+
+**New follow-ups.**
+
+1. **A serving probe after every deploy** (Round 20 #1, still open): the CI job
+   proves the push landed, not that Convex answers. One anonymous read
+   (`gate.operatorStatus`) failing the job on `Server Error` would have caught
+   this class in the same run.
+2. **The relay panel's "profit (BNB)" label spans chains.** `relayStats` groups
+   every live row in the history by relay and now accumulates `profitNative`, so
+   the label should follow the group's chain (or read "native") — left untouched
+   here because it needs the per-group symbol, not a rename.
+3. **`Gate.tsx` still seeds the operator on mount** while the deployment is
+   down; the failure is ignored by design, but the standby screen makes the
+   seeding moot until serving returns.

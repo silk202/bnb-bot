@@ -1,4 +1,5 @@
 import { api } from "@/convex/_generated/api";
+import { userSafeBackendError } from "@/lib/backend-outage";
 import { formatExpiry, isPasscodeExpired } from "@/lib/gate";
 import { useAction, useMutation, useQuery } from "convex/react";
 import {
@@ -467,8 +468,10 @@ const [deliveryPref, setDeliveryPrefDraft] = useState<
       setRegistryPassphrase("");
       toast.success("Subscriber registry unlocked.");
     } catch (error) {
+      // Same action as the gate's operator login: a deployment that did not
+      // answer must not read as "wrong passphrase".
       setRegistryError(
-        error instanceof Error ? error.message : "Unlock failed — check the email and passphrase.",
+        userSafeBackendError(error, "Unlock failed — check the email and passphrase."),
       );
     } finally {
       setRegistryBusy(false);

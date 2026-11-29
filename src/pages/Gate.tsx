@@ -95,6 +95,21 @@ export default function GatePage() {
     });
   }, [seedOperator]);
 
+  /**
+   * One mapping for every gate form: a stale bundle gets the reload notice, a
+   * deployment that did not answer gets the honest outage copy (and flags the
+   * outage so the rest of the app shows standby), an app rejection keeps its
+   * own sentence. Without this the operator saw the raw Convex envelope
+   * `[CONVEX A(gate:operatorLogin)] [Request ID: …] Server Error` for a
+   * disabled deployment and could only conclude the passphrase was wrong.
+   */
+  const describeAuthError = (err: unknown, fallback: string): string => {
+    if (isBackendPausedError(err)) markBackendOutage();
+    return isFunctionKindSkew(err)
+      ? VERSION_SKEW_MESSAGE
+      : userSafeBackendError(err, fallback);
+  };
+
   const handleOperatorLogin = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     setOpBusy(true);
@@ -112,12 +127,7 @@ export default function GatePage() {
       toast.success("Terminal operator verified — opening the landing page.");
       navigate("/home");
     } catch (err) {
-      // A stale bundle calls this Action as a Mutation; retrying cannot fix it.
-      setOpError(
-        isFunctionKindSkew(err)
-          ? VERSION_SKEW_MESSAGE
-          : userSafeBackendError(err, "Operator login failed."),
-      );
+      setOpError(describeAuthError(err, "Operator login failed."));
     } finally {
       setOpBusy(false);
     }
@@ -133,7 +143,7 @@ export default function GatePage() {
       toast.success("Access granted — opening the landing page.");
       navigate("/home");
     } catch (err) {
-      setSubError(userSafeBackendError(err, "Invalid credentials."));
+      setSubError(describeAuthError(err, "Invalid credentials."));
     } finally {
       setSubBusy(false);
     }
@@ -155,7 +165,7 @@ export default function GatePage() {
       setForgotStep(1);
       toast.success("Verification code sent to your default delivery.");
     } catch (err) {
-      setForgotError(err instanceof Error ? err.message : "Failed to send code.");
+      setForgotError(describeAuthError(err, "Failed to send code."));
     } finally {
       setForgotBusy(false);
     }
@@ -170,7 +180,7 @@ export default function GatePage() {
       setForgotStep(2);
       toast.success("Code verified. Now set your new passphrase.");
     } catch (err) {
-      setForgotError(err instanceof Error ? err.message : "Invalid code.");
+      setForgotError(describeAuthError(err, "Invalid code."));
     } finally {
       setForgotBusy(false);
     }
@@ -198,7 +208,7 @@ export default function GatePage() {
       setForgotGuestPp("");
       setForgotSessionToken("");
     } catch (err) {
-      setForgotError(err instanceof Error ? err.message : "Reset failed.");
+      setForgotError(describeAuthError(err, "Reset failed."));
     } finally {
       setForgotBusy(false);
     }

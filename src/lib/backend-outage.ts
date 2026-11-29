@@ -23,45 +23,137 @@ import { useSyncExternalStore } from "react";
 /** The exact plan-limit body Convex serves while serving is disabled. */
 const PAUSED_PHRASE = "exceeded the free plan limits";
 
+/**
+ * Convex's server-error envelope. The browser client stamps every failure
+ * with `[CONVEX A(fn)] [Request ID: …] Server Error` and closes with `Called
+ * by client`; the HTTP API returns the shorter `[Request ID: …] Server
+ * Error`. The request id is the one handle support asks for.
+ */
+const ENVELOPE = /\[Request ID: ([0-9a-fA-F-]+)\]\s*(?:Internal Server Error|Server Error)/;
+
+/**
+ * Marker of an app-authored failure inside that envelope. Convex prints the
+ * thrown `Error`/`ConvexError` message after it, so its presence means the
+ * deployment DID run the function and a real message is available.
+ */
+const APP_DETAIL = /\bUncaught\s+(?:Convex)?Error\b/;
+
 /** Short, user-facing explanation reused by every degraded surface. */
 export const BACKEND_PAUSED_MESSAGE =
   "The FlashBolt backend is temporarily paused. All data is preserved and everything resumes automatically once it's back online.";
 
 /**
- * True when this thrown/rejected value is the backend-paused failure.
- * Tolerant of shapes: Error objects, plain strings, Convex error objects
- * (message/data fields), and prefixed render wrappers like
- * "Uncaught Error: You have exceeded…". Never throws. Case-insensitive.
+ * Copy for a platform-level failure that arrived with no detail at all — the
+ * exact shape the operator reported for `gate:operatorLogin`:
+ *
+ *   [CONVEX A(gate:operatorLogin)] [Request ID: …] Server Error
+ *   Called by client
+ *
+ * Nothing the user typed was checked: the function never ran. Saying that (and
+ * carrying the request id) beats echoing the envelope, and beats letting them
+ * conclude their passphrase is wrong.
  */
-export function isBackendPausedError(err: unknown): boolean {
-  if (err == null) return false;
+export function backendUnavailableMessage(requestId?: string): string {
+  const reference = requestId
+    ? ` Reference ${requestId} — quote it if you contact support.`
+    : "";
+  return `The FlashBolt backend returned a server error with no details, so this request never reached the app — nothing you entered was checked or changed. Try again in a moment; if it keeps happening the deployment itself needs attention.${reference}`;
+}
+
+/** Readable text of any thrown value (message/data, else toString). Never throws. */
+function errorText(err: unknown): string {
+  if (err == null) return "";
+  if (typeof err === "string") return err;
+  const candidate = err as { message?: unknown; data?: unknown };
   const parts: string[] = [];
-  if (typeof err === "string") {
-    parts.push(err);
-  } else {
-    const candidate = err as { message?: unknown; data?: unknown };
-    if (typeof candidate.message === "string") parts.push(candidate.message);
-    if (typeof candidate.data === "string") parts.push(candidate.data);
-  }
+  if (typeof candidate.message === "string") parts.push(candidate.message);
+  if (typeof candidate.data === "string") parts.push(candidate.data);
+  if (parts.length > 0) return parts.join("\n");
   // Last resort for exotic error classes whose text only shows in toString.
   try {
     const s = String(err);
-    if (s && s !== "[object Object]") parts.push(s);
+    return s && s !== "[object Object]" ? s : "";
   } catch {
-    // toString throwing is fine — the explicit fields above are enough.
+    return "";
   }
-  return parts.some((p) => p.toLowerCase().includes(PAUSED_PHRASE));
 }
 
 /**
- * Map any caught error to a user-safe message: the paused-backend case gets
- * the friendly outage copy; app-authored Errors pass through as-is; anything
- * exotic falls back to the caller's generic line. Never throws.
+ * A Convex platform failure that carried NO app detail — the deployment did
+ * not run the function and Convex deliberately hid why (a disabled deployment
+ * reports only "Server Error"; production redacts even the plan-limit
+ * sentence the dev deployment still sends).
+ *
+ * Deliberately strict, so a real error is never laundered into an outage:
+ * the plan-limit body has its own path, an app-authored message (`Uncaught
+ * Error: …`) is never opaque, and anything left in the envelope after the
+ * header and the `Called by …` trailer disqualifies it. Returns the request
+ * id so the operator can quote it. Never throws.
+ */
+export function convexPlatformFailure(
+  err: unknown,
+): { requestId?: string } | undefined {
+  const text = errorText(err);
+  if (!text) return undefined;
+  if (text.toLowerCase().includes(PAUSED_PHRASE)) return undefined;
+  if (APP_DETAIL.test(text)) return undefined;
+  const hit = ENVELOPE.exec(text);
+  if (!hit) return undefined;
+  const rest = text
+    .replace(/\[CONVEX [^\]]*\]/gi, " ")
+    .replace(/\[Request ID: [0-9a-fA-F-]+\]\s*(?:Internal Server Error|Server Error)/gi, " ")
+    .replace(/Called by [^\n]*/gi, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (rest) return undefined;
+  return { requestId: hit[1] };
+}
+
+/**
+ * The app-authored line inside a Convex envelope, without the envelope:
+ * "Uncaught Error: Invalid passphrase." → "Invalid passphrase.". Undefined
+ * when the text carries no such line.
+ */
+function appDetailOf(text: string): string | undefined {
+  for (const line of text.split("\n")) {
+    const match = /\bUncaught\s+(?:Convex)?Error:\s*(.*)$/.exec(line.trim());
+    if (match?.[1]?.trim()) return match[1].trim();
+  }
+  return undefined;
+}
+
+/**
+ * True when this thrown/rejected value means the backend did not serve the
+ * call — the plan-limit failure (as announced) OR its redacted form. Tolerant
+ * of shapes: Error objects, plain strings, Convex error objects (message/data
+ * fields), and prefixed render wrappers like "Uncaught Error: You have
+ * exceeded…". Never throws. Case-insensitive.
+ */
+export function isBackendPausedError(err: unknown): boolean {
+  if (errorText(err).toLowerCase().includes(PAUSED_PHRASE)) return true;
+  return convexPlatformFailure(err) !== undefined;
+}
+
+/**
+ * Map any caught error to a user-safe message: a disabled/unreachable
+ * deployment gets outage copy (with the request id when Convex gave one), an
+ * app-authored Error shows its own sentence without the Convex envelope, and
+ * anything exotic falls back to the caller's generic line. Never throws.
  */
 export function userSafeBackendError(err: unknown, fallback: string): string {
+  const platform = convexPlatformFailure(err);
+  if (platform) return backendUnavailableMessage(platform.requestId);
   if (isBackendPausedError(err)) return BACKEND_PAUSED_MESSAGE;
-  if (err instanceof Error && err.message.trim()) return err.message;
-  if (typeof err === "string" && err.trim()) return err;
+  if (err instanceof Error) {
+    const detail = appDetailOf(err.message);
+    if (detail) return detail;
+    if (err.message.trim()) return err.message;
+  }
+  if (typeof err === "string") {
+    const detail = appDetailOf(err);
+    if (detail) return detail;
+    if (err.trim()) return err;
+  }
   return fallback;
 }
 
