@@ -19,7 +19,7 @@ import {
   riskLevel,
   routeLabel,
   routePathAddresses,
-  routeProfitBnb,
+  routeProfitNative,
   type FlashRoute,
   type MarketSnapshot,
 } from "../flashbolt";
@@ -190,7 +190,7 @@ describe("riskLevel", () => {
   });
 });
 
-describe("routeProfitBnb / routeLabel", () => {
+describe("routeProfitNative / routeLabel", () => {
   const route: FlashRoute = {
     id: "route-0-test",
     legs: ["WBNB", "PCS", "CAKE", "BISWAP", "WBNB"],
@@ -206,7 +206,7 @@ describe("routeProfitBnb / routeLabel", () => {
   };
 
   test("computes the expected BNB profit from real numbers", () => {
-    expect(routeProfitBnb(route)).toBe(0.453);
+    expect(routeProfitNative(route)).toBe(0.453);
   });
 
   test("labels a route by its legs", () => {

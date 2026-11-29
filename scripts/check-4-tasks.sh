@@ -801,8 +801,9 @@ write_baseline() { # new_stamp superseded_stamp superseded_recorded note
 
 if [ "${SKIP_PROTECTED:-0}" = "1" ]; then
   skip "6. protected-deployment check skipped (SKIP_PROTECTED=1)"
+elif [ -z "${PROTECTED_URL:-}" ]; then
+  skip "6. protected-deployment check skipped (no deployment pinned; set PROTECTED_URL to pin one)"
 else
-  PROTECTED_URL="${PROTECTED_URL-https://shiny-bulldog-311.convex.cloud}"
   PROTECTED_URL="${PROTECTED_URL%/}"
   # Keep the append-only ledger in step even on a run that does not move the
   # baseline (a passing run heals a missing or deleted ledger).

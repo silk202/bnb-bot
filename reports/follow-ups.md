@@ -5938,3 +5938,122 @@ that lies about its unit is the root of those wrong figures, so the name goes.
 4. Deploy still blocked by the Convex free-plan function limit; the webhook
    needs re-registering after a deploy.
 5. Push still needs a token with Contents: write.
+
+## Round 63 — the payout names, the two deployments, and a guard without a foreign target
+
+Request: "code review, rename payout field, fix profitbnb names, 'pastel' for
+dev deployment while 'flexible' for prod deployment for frontend and backend of
+this app. all tasks done seamlessly no disruption or mocking while removing
+'shiny' completely from frontend and backend of this app".
+
+### The defect
+
+Round 62 renamed the ledger's amount and gas to `amountNative` /
+`gasUsedNative` and left one misnomer behind on the same rows: `payoutBnb`, the
+auto-payout, is paid in the row's OWN chain unit exactly like the amount. The
+payout counters, the Bot/SolBot activity lines and the History payout column all
+read it, so a Solana payout was labelled BNB. The BNB-named helpers around it —
+`routeProfitBnb` (returns the route's profit in the LOAN asset, WBNB or USDT or
+SOL) and the `profitBnb` accumulators in `History.tsx` — were the same lie.
+
+Separately, `src/lib/deployment-target.ts` carried a blocklist entry for a
+deployment this app does not use. A blocklist names the thing it wants to keep
+out; the app's real rule is an allowlist of exactly two deployments
+(`pastel-pelican-634` dev, `flexible-frog-776` prod), so the entry (and the
+`isForbiddenDeployment` path that existed only to serve it) has no subject left.
+
+### Review findings
+
+1. **The payable field is the last BNB-named field on the ledger row.**
+   `listExecutions` projects whole documents, so both `payoutBnb` (archive) and
+   `payoutNative` (current) reach the client — every reader now folds through
+   `payoutNativeOf`, exactly as Round 62 did for the amount.
+2. **`routeProfitBnb` never returned BNB.** It returns
+   `loanSizeBnb * profitPct`, i.e. profit in the route's loan asset
+   (`loanAsset` says which: WBNB, USDT, SOL). Renamed `routeProfitNative`; the
+   one test that pinned the value (0.453 for a 3% route on 15) is unchanged.
+3. **`History.tsx` grouped REAL broadcasts by relay and summed
+   `profitBnb`** — that table is per relay, not per chain, so the name was
+   wrong but the number was right. Renamed to `profitNative`; behaviour
+   identical.
+4. **The blocklist was doing two jobs.** It rejected a URL in
+   `resolveConvexUrl` and it labelled the Settings card "blocked". Neither is
+   wanted for a deployment the app no longer knows: `resolveConvexUrl` now
+   validates shape only (so the documented self-hosted `bunx convex dev` path
+   in `support-bot.ts` still works), and `classifyDeployment` returns undefined
+   for anything that is not dev or prod, which the Settings card shows as
+   `unrecognised`. The two-deployment allowlist is unchanged and still asserted
+   by test.
+5. **`scripts/check-4-tasks.sh` check 6 defaulted its subject to that
+   deployment.** The check (healthy build stamp + seeded operator + no fleet
+   divergence) is still useful for a deployment an operator wants pinned, but it
+   now has no default subject: it skips with an explicit message unless
+   `PROTECTED_URL` is set. `.task-baseline` (its recorded stamp, tracked) is
+   left in place — it is a generated ledger of platform rollouts, not app code,
+   and nothing reads it while no deployment is pinned.
+6. **The overlays stay on prod on purpose.** `public/overlay/*` hardcode
+   `flexible-frog-776.convex.site`; they are the production artifacts served to
+   browsers, and the dev/stamp variants are generated at build time from
+   `VITE_CONVEX_URL` (`bun run overlay`). No dev/prod confusion to fix there.
+7. **`reversedSol` is NOT renamed.** The only producer is
+   `purgeCorruptedSolPaper`, which filters `chain === "solana"` before counting,
+   so the SOL name is accurate there. It stays.
+
+### Changes
+
+- `src/lib/native-amount.ts`: `payoutNativeOf` (current name, then legacy, then
+  `undefined` so "no payout" never renders as `0.0000`).
+- `src/convex/schema.ts`: `executions.payoutNative` declared for new rows; the
+  legacy `payoutBnb` stays declared as a documented frozen archive (16k+ stored
+  rows still carry it, and Convex validates a whole document on write).
+- `src/convex/terminal.ts`: `applyExecution` inserts `payoutNative`; both
+  recorders accept `payoutNative` plus the legacy argument and resolve it once
+  in `resolveNativeAmount`; every internal call site
+  (`serverAutoExecution` from the SOL scan, the BNB scan, both snipers) sends
+  `payoutNative`; `purgeCorruptedSolPaper` reverses through `payoutNativeOf`.
+- `src/lib/flashbolt.ts`: `routeProfitBnb` → `routeProfitNative` (same formula),
+  with `Scanner.tsx`, the engine import in `terminal.ts` and
+  `flashbolt.test.ts` following.
+- `src/pages/terminal/History.tsx` (`profitNative`, payout column via the
+  accessor), `Bot.tsx`, `SolBot.tsx` (payout in the activity line and the
+  payout total).
+- `src/pages/terminal/Scanner.tsx`: three `payoutBnb:` arguments →
+  `payoutNative:` (the mutation accepts both, so a stale page bundle keeps
+  working).
+- `src/lib/deployment-target.ts`, `src/lib/convex-url.ts`,
+  `src/pages/terminal/Settings.tsx`: the foreign-deployment blocklist and its
+  helper are gone; the card states the dev/prod allowlist and labels anything
+  else `unrecognised`.
+- `src/lib/__tests__/deployment-target.test.ts`: the blocklist tests replaced
+  with an unrecognised-deployment assertion plus the dev/prod allowlist.
+- `src/lib/__tests__/native-amount.test.ts` (new): current row, archive row, and
+  "missing payout stays undefined".
+- `scripts/check-4-tasks.sh`: check 6 is opt-in via `PROTECTED_URL`.
+
+### Checks
+
+- `bun run typecheck` — 0
+- `bun test` — 925 pass / 0 fail (76 files)
+- `bunx eslint` on the library/backend/test files changed — the only findings are
+  the pre-existing unused re-exports in `flashbolt.ts` (`effectiveRpc`,
+  `isBscChain`) and `CHAIN_INFO` in `flashbolt.test.ts`; none mention a renamed
+  field. The page components still carry their pre-existing react-hooks
+  findings (25 errors / 8 warnings, `refs` / `deps` / `purity` /
+  `set-state-in-effect`); this round changed identifiers only.
+- No page was opened in a browser, so the payout column and activity lines are
+  verified by typecheck and the pure accessor tests, not visually.
+- Nothing deployed, no data written, no store read: this round is code + tests.
+
+### Follow-ups
+
+1. Deploy is still blocked by the Convex free-plan function limit; after a
+   deploy the Telegram webhook needs re-registering.
+2. Push still needs a token with Contents: write (12 commits ahead of the
+   remote at the start of this round, 13 after it).
+3. Optional archive migration: fill `payoutNative` (and `amountNative` /
+   `gasUsedNative`) from the legacy pair by a `by_ts` cursor, ~500 rows per
+   sweep, then drop the legacy entries from `schema.ts`. Not started — the
+   fallback costs one `??`.
+4. `.task-baseline` still records the last platform build stamp of the
+   deployment this round removed from the app; delete it if the pinned-check
+   ledger is no longer wanted.

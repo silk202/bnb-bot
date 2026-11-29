@@ -11,6 +11,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { useTerminal } from "@/hooks/use-terminal";
+import { payoutNativeOf } from "@/lib/native-amount";
 import { JITO_RELAY_LABEL } from "@/lib/solana-jito";
 import { SOL_FLASH_LENDERS, solLenderForRun, solLenderInfo } from "@/lib/solana";
 import {
@@ -76,7 +77,7 @@ export default function SolBot() {
         kind: e.status,
         text:
           e.status === "success"
-            ? `Executed +${e.amountNative.toFixed(4)} SOL (${e.profitPct.toFixed(2)}%)${e.lender ? ` · ${e.lender}` : ""}${e.payoutBnb ? ` · payout ${e.payoutBnb.toFixed(4)} SOL auto-sent` : ""}`
+            ? `Executed +${e.amountNative.toFixed(4)} SOL (${e.profitPct.toFixed(2)}%)${e.lender ? ` · ${e.lender}` : ""}${payoutNativeOf(e) ? ` · payout ${payoutNativeOf(e)!.toFixed(4)} SOL auto-sent` : ""}`
             : e.status === "blocked"
               ? `Route blocked by guard${e.lender ? ` · ${e.lender}` : ""}`
               : e.status === "failed"
@@ -158,7 +159,7 @@ export default function SolBot() {
         // are net of the real gas deducted on-chain.
         pnl += e.txHash ? e.amountNative - (e.gasUsedNative ?? 0) : e.amountNative;
         if (e.ts >= dayAgo) tradesToday += 1;
-        payouts += e.payoutBnb ?? 0;
+        payouts += payoutNativeOf(e) ?? 0;
       }
     }
     return { pnl, tradesToday, payouts };

@@ -17,6 +17,10 @@
  * rows (16k+) and the fallback costs one `??`; a mass rewrite would buy a
  * reader nothing it does not already get. Both names stay declared in
  * `schema.ts` until somebody decides to spend that migration.
+ *
+ * Round 63 extended the same rule to the payout: an execution's auto-payout is
+ * also paid in the chain's own unit, so its field is `payoutNative` and the
+ * pre-Round-63 rows carry `payoutBnb`.
  */
 
 /** The two amount names on an execution row — current, then legacy. */
@@ -29,6 +33,10 @@ export interface NativeAmountRow {
   gasUsedNative?: number | null;
   /** LEGACY archive name (pre-Round 62 rows only). */
   gasUsedBnb?: number | null;
+  /** Auto-payout in the chain's own native unit (Round 63+). */
+  payoutNative?: number;
+  /** LEGACY archive name of `payoutNative` (pre-Round 63 rows only). */
+  payoutBnb?: number;
 }
 
 /** A row's amount in its own chain's native unit. Missing = 0. */
@@ -43,4 +51,13 @@ export function nativeAmountOf(row: NativeAmountRow): number {
  */
 export function nativeGasOf(row: NativeAmountRow): number | undefined {
   return row.gasUsedNative ?? row.gasUsedBnb ?? undefined;
+}
+
+/**
+ * A row's auto-payout in its own chain's native unit, or `undefined` when the
+ * row recorded none — a board that shows "—" for "no payout" must not show
+ * "0.0000" instead.
+ */
+export function payoutNativeOf(row: NativeAmountRow): number | undefined {
+  return row.payoutNative ?? row.payoutBnb ?? undefined;
 }

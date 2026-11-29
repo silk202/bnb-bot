@@ -275,7 +275,7 @@ export interface FlashRoute {
  * routes → USDT profit). Nothing is converted or faked — the loan size is
  * denominated in the loan asset and the percentage applies to it.
  */
-export function routeProfitBnb(route: FlashRoute): number {
+export function routeProfitNative(route: FlashRoute): number {
   return Math.round(route.loanSizeBnb * (route.profitPct / 100) * 1e6) / 1e6;
 }
 

@@ -38,9 +38,8 @@ const FREEBUFF_GITHUB_SETTINGS_URL =
 
 /**
  * Backend target: dev is `pastel-pelican-634`, production is
- * `flexible-frog-776`. Any other deployment — in particular
- * `shiny-bulldog-311` — is rejected by `resolveConvexUrl`, so it can never
- * receive metrics or any other request from this app.
+ * `flexible-frog-776` (DEPLOYMENT_TARGETS). Anything else is shown as
+ * unrecognised rather than being labelled dev or prod.
  */
 function BackendTargetCard() {
   const raw = import.meta.env.VITE_CONVEX_URL as string | undefined;
@@ -58,9 +57,9 @@ function BackendTargetCard() {
           )}
         </CardTitle>
         <CardDescription>
-          Every query, metric and HTTP action from this build goes to this
-          deployment only. Other deployments are refused before any request is
-          made.
+          Every query, metric and HTTP action from this build belongs to one
+          of two deployments: dev {DEPLOYMENT_TARGETS.dev} or prod{" "}
+          {DEPLOYMENT_TARGETS.prod}.
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-2 text-[13px]">
@@ -72,8 +71,8 @@ function BackendTargetCard() {
         </div>
         <div className="text-[12px] text-muted-foreground">
           Allowed: dev <code className="font-mono">{DEPLOYMENT_TARGETS.dev}</code> · prod{" "}
-          <code className="font-mono">{DEPLOYMENT_TARGETS.prod}</code>. Builds pointing anywhere else show the
-          “Backend not configured” state instead of connecting.
+          <code className="font-mono">{DEPLOYMENT_TARGETS.prod}</code>. A build pointing at any other
+          deployment is labelled <span className="font-mono">unrecognised</span> rather than dev or prod.
         </div>
       </CardContent>
     </Card>

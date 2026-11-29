@@ -253,7 +253,12 @@ const schema = defineSchema(
       // flash-loan lender + DEX chain used for this execution
       lender: v.optional(v.string()),
       dexes: v.optional(v.string()),
-      // profit auto-paid out to the wallet on success
+      // profit auto-paid out on success, in the SAME chain's native unit as
+      // `amountNative` (BNB on bsc, SOL on solana, …)
+      payoutNative: v.optional(v.number()),
+      // LEGACY name of `payoutNative` — frozen archive written before Round
+      // 63, read only through `payoutNativeOf` (lib/native-amount.ts); never
+      // written by current code, not backfilled on purpose.
       payoutBnb: v.optional(v.number()),
       network: v.optional(v.string()),
       // live mode on-chain record

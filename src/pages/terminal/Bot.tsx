@@ -9,6 +9,7 @@ import { useNow } from "@/hooks/use-now";
 import { useTerminal } from "@/hooks/use-terminal";
 import { armStatus } from "@/lib/arm-status";
 import { BNB_NETWORKS, type NetworkKey } from "@/lib/chain";
+import { payoutNativeOf } from "@/lib/native-amount";
 import {
   CHAIN_INFO,
   effectiveRpc,
@@ -103,7 +104,7 @@ export default function Bot() {
         kind: e.status,
         text:
           e.status === "success"
-            ? `Executed +${e.amountNative.toFixed(4)} BNB (${e.profitPct.toFixed(2)}%)${e.lender ? ` · ${e.lender}` : ""}${e.payoutBnb ? ` · payout ${e.payoutBnb.toFixed(4)} BNB auto-sent` : ""}`
+            ? `Executed +${e.amountNative.toFixed(4)} BNB (${e.profitPct.toFixed(2)}%)${e.lender ? ` · ${e.lender}` : ""}${payoutNativeOf(e) ? ` · payout ${payoutNativeOf(e)!.toFixed(4)} BNB auto-sent` : ""}`
             : e.status === "blocked"
               ? `Route blocked by MEV guard${e.lender ? ` · ${e.lender}` : ""}`
               : e.status === "failed"

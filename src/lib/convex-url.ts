@@ -14,8 +14,6 @@
  * (DEPLOYMENT.md — no deployment URL is baked into the source).
  */
 
-import { isForbiddenDeployment } from "./deployment-target";
-
 const QUOTE_CHARS = /^["'`]+|["'`]+$/g;
 // Full match on purpose: a value with a path, query or trailing text is not a
 // deployment URL, and handing it to Convex produces a confusing failure deeper
@@ -35,9 +33,6 @@ export function resolveConvexUrl(raw: unknown): string | undefined {
   }
   value = value.replace(/\/+$/, "");
   if (!value || !HTTP_ORIGIN.test(value)) return undefined;
-  // Never attach to a foreign deployment: metrics and every other request would
-  // point there. Rejected behaves like unconfigured (see deployment-target.ts).
-  if (isForbiddenDeployment(value)) return undefined;
   return value;
 }
 

@@ -1,7 +1,7 @@
 import { v } from "convex/values";
 import { httpAction } from "./_generated/server";
 import { classifyExecutionMethod } from "../lib/execution-method";
-import { nativeAmountOf, nativeGasOf } from "../lib/native-amount";
+import { nativeAmountOf, nativeGasOf, payoutNativeOf } from "../lib/native-amount";
 import { gateSolRailWrite } from "./rail_gate";
 import { type Doc, type Id } from "./_generated/dataModel";
 import { internal } from "./_generated/api";
@@ -1632,7 +1632,7 @@ async function applyExecution(
     status: "success" | "blocked" | "below_floor" | "failed";
     lender?: string;
     dexes?: string;
-    payoutBnb?: number;
+    payoutNative?: number;
     network?: string;
     txHash?: string;
     chainId?: number;
@@ -1662,7 +1662,7 @@ async function applyExecution(
   );
 
   const isPaper = state.mode === "paper";
-  const payout = isSuccess && state.autoPayout ? Math.max(0, args.payoutBnb ?? args.amountNative) : 0;
+  const payout = isSuccess && state.autoPayout ? Math.max(0, args.payoutNative ?? args.amountNative) : 0;
   const credited = isSuccess && isPaper ? args.amountNative : 0;
 
   await ctx.db.insert("executions", {
@@ -1674,7 +1674,7 @@ async function applyExecution(
     ts: now,
     lender: args.lender,
     dexes: args.dexes,
-    payoutBnb: payout > 0 ? payout : undefined,
+    payoutNative: payout > 0 ? payout : undefined,
     network: args.network ?? state.network,
     txHash: args.txHash,
     chainId: args.chainId,
@@ -1825,14 +1825,20 @@ function resolveNativeAmount(args: {
   amountBnb?: number;
   gasUsedNative?: number | null;
   gasUsedBnb?: number | null;
-}): { amountNative: number; gasUsedNative: number | undefined } {
+  payoutNative?: number;
+  payoutBnb?: number;
+}): { amountNative: number; gasUsedNative: number | undefined; payoutNative: number | undefined } {
   const amountNative = args.amountNative ?? args.amountBnb;
   if (amountNative === undefined) {
     throw new Error(
       "Execution amount is required (amountNative; amountBnb is the legacy name).",
     );
   }
-  return { amountNative, gasUsedNative: nativeGasOf(args) };
+  return {
+    amountNative,
+    gasUsedNative: nativeGasOf(args),
+    payoutNative: payoutNativeOf(args),
+  };
 }
 
 export const recordExecution = mutation({
@@ -1851,6 +1857,9 @@ export const recordExecution = mutation({
     ),
     lender: v.optional(v.string()),
     dexes: v.optional(v.string()),
+    // `payoutNative` is the current name; `payoutBnb` is accepted for a page
+    // bundle built before Round 63 (same legacy rule as `amountBnb`).
+    payoutNative: v.optional(v.number()),
     payoutBnb: v.optional(v.number()),
     network: v.optional(v.string()),
     txHash: v.optional(v.string()),
@@ -2198,7 +2207,7 @@ async function runSolScanBody(
           chain: "solana",
           nativeSymbol: "SOL",
           method: "cross-venue",
-          ...(blocked ? {} : { payoutBnb: credit }),
+          ...(blocked ? {} : { payoutNative: credit }),
         });
         executed += 1;
       }
@@ -2234,7 +2243,7 @@ async function runScanBody(
   chain: "bnb" | "sol" | undefined,
 ): Promise<{ live: number; generated: number; executed: number }> {
   if (chain === "sol") return runSolScanBody(ctx, state, now, lease);
-  const { computeRoutes, DEFAULT_FEED_SETTINGS, routeProfitBnb } = await import("../lib/flashbolt");
+  const { computeRoutes, DEFAULT_FEED_SETTINGS, routeProfitNative } = await import("../lib/flashbolt");
   const { generateWBNBRoutes, toFlashRoute } = await import("../lib/route-generator");
 
   const snapshot = await fetchMarketSnapshot("bsc");
@@ -2322,11 +2331,11 @@ async function runScanBody(
           await ctx.runMutation(internal.terminal.serverAutoExecution, {
             label,
             profitPct: fr.profitPct,
-            amountNative: routeProfitBnb(fr),
+            amountNative: routeProfitNative(fr),
             status: "success",
             lender: fr.lender,
             dexes: fr.dexes.join(" → "),
-            payoutBnb: routeProfitBnb(fr),
+            payoutNative: routeProfitNative(fr),
             network: state.network,
             method: "triangular",
           });
@@ -2502,7 +2511,7 @@ async function runBnbSnipeBody(
           chain: "bsc",
           nativeSymbol: "BNB",
           method: "snipe",
-          payoutBnb: credit,
+          payoutNative: credit,
         });
         sniped += 1;
       }
@@ -2583,7 +2592,7 @@ async function runSolSnipeBody(
           chain: "solana",
           nativeSymbol: "SOL",
           method: "snipe",
-          payoutBnb: credit,
+          payoutNative: credit,
         });
         sniped += 1;
       }
@@ -2617,6 +2626,9 @@ export const serverAutoExecution = internalMutation({
     dexes: v.optional(v.string()),
     network: v.optional(v.string()),
     method: v.optional(v.string()),
+    // `payoutNative` is the current name; `payoutBnb` is accepted for a page
+    // bundle built before Round 63 (same legacy rule as `amountBnb`).
+    payoutNative: v.optional(v.number()),
     payoutBnb: v.optional(v.number()),
     chain: v.optional(v.string()),
     nativeSymbol: v.optional(v.string()),
@@ -3023,10 +3035,11 @@ export const purgeCorruptedSolPaper = mutation({
       removed += 1;
       reversedSol += nativeAmountOf(row);
       balance -= nativeAmountOf(row);
-      if (row.payoutBnb) {
-        reversedPayouts += row.payoutBnb;
+      const payout = payoutNativeOf(row);
+      if (payout) {
+        reversedPayouts += payout;
         reversedPayoutCount += 1;
-        payoutsTotal -= row.payoutBnb;
+        payoutsTotal -= payout;
         payoutsCount = Math.max(0, payoutsCount - 1);
       }
     }

@@ -10,6 +10,7 @@ import {
   type OnChainReceipt,
 } from "@/lib/chain";
 import { CHAIN_INFO, chainForChainId, effectiveRpc } from "@/lib/flashbolt";
+import { payoutNativeOf } from "@/lib/native-amount";
 import {
   Check,
   ChevronDown,
@@ -250,16 +251,16 @@ export default function History() {
     );
     const groups = new Map<
       string,
-      { total: number; success: number; profitBnb: number; relay?: string }
+      { total: number; success: number; profitNative: number; relay?: string }
     >();
     for (const e of list) {
       const key = e.relay ?? "public";
       const g =
-        groups.get(key) ?? { total: 0, success: 0, profitBnb: 0, relay: e.relay };
+        groups.get(key) ?? { total: 0, success: 0, profitNative: 0, relay: e.relay };
       g.total += 1;
       if (e.status === "success") {
         g.success += 1;
-        g.profitBnb += e.amountNative;
+        g.profitNative += e.amountNative;
       }
       groups.set(key, g);
     }
@@ -271,7 +272,7 @@ export default function History() {
         total: g.total,
         success: g.success,
         winRate: g.total > 0 ? Math.round((g.success / g.total) * 100) : 0,
-        profitBnb: g.profitBnb,
+        profitNative: g.profitNative,
       }))
       .sort((a, b) => b.total - a.total);
   }, [executions]);
@@ -446,10 +447,10 @@ export default function History() {
                     <div
                       className={cn(
                         "font-mono text-xs font-bold",
-                        r.profitBnb > 0 ? "text-emerald-400" : "text-muted-foreground",
+                        r.profitNative > 0 ? "text-emerald-400" : "text-muted-foreground",
                       )}
                     >
-                      {r.profitBnb > 0 ? `+${r.profitBnb.toFixed(4)}` : "0.0000"}
+                      {r.profitNative > 0 ? `+${r.profitNative.toFixed(4)}` : "0.0000"}
                     </div>
                     <div className="text-[10px] uppercase tracking-wider text-muted-foreground">profit (BNB)</div>
                   </div>
@@ -629,9 +630,9 @@ export default function History() {
                             {e.amountNative.toFixed(4)}
                           </td>
                           <td className="py-3 text-right font-mono text-xs">
-                            {e.payoutBnb ? (
+                            {payoutNativeOf(e) ? (
                               <span className="font-bold text-emerald-400">
-                                +{e.payoutBnb.toFixed(4)}
+                                +{payoutNativeOf(e)!.toFixed(4)}
                               </span>
                             ) : (
                               <span className="text-muted-foreground">—</span>

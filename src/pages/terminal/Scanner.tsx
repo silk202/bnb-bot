@@ -43,7 +43,7 @@ import {
   lenderFeePct,
   routeLabel,
   routePathAddresses,
-  routeProfitBnb,
+  routeProfitNative,
   riskLevel,
   BNB_MAX_LOAN_CAP,
   BNB_MIN_LOAN,
@@ -978,7 +978,7 @@ export default function Scanner() {
         description: `${txHash.slice(0, 10)}… — waiting for the block to confirm borrow, swap, repay and payout.`,
       });
       const receipt = await waitForFlashLoanReceipt(provider, txHash);
-      const gain = routeProfitBnb(route);
+      const gain = routeProfitNative(route);
       if (receipt.status === "success") {
         const payout = state?.autoPayout ? gain : 0;
         await recordExecution({
@@ -988,7 +988,7 @@ export default function Scanner() {
           status: "success",
           lender: route.lender,
           dexes: route.dexes.join(" → "),
-          payoutBnb: payout,
+          payoutNative: payout,
           network: isBscChain(chainKey) ? state?.network : chainKey,
           txHash,
           chainId: txChain.chainId,
@@ -1062,7 +1062,7 @@ export default function Scanner() {
       return;
     }
     const label = routeLabel(route);
-    const gain = routeProfitBnb(route);
+    const gain = routeProfitNative(route);
     // Always-on profit guard — checked before everything else.
     const netAfterCosts = profitGuard(route);
     if (netAfterCosts === null) {      await recordExecution({
@@ -1139,7 +1139,7 @@ export default function Scanner() {
       status: "success",
       lender: route.lender,
       dexes: route.dexes.join(" → "),
-      payoutBnb: payout,
+      payoutNative: payout,
       network: isBscChain(chainKey) ? state?.network : chainKey,
       method: route.method,
     });
@@ -1482,7 +1482,7 @@ export default function Scanner() {
           status: "success",
           lender: feed.lender,
           dexes: route.dexes.join(" → "),
-          payoutBnb: state?.autoPayout ? gain : 0,
+          payoutNative: state?.autoPayout ? gain : 0,
           network: isBscChain(chainKey) ? state?.network : chainKey,
           txHash,
           chainId: (isBscChain(chainKey) ? BNB_NETWORKS[networkKey] : networkInfoFor(chainKey, networkKey)).chainId,
@@ -2425,7 +2425,7 @@ export default function Scanner() {
                         +{route.profitPct.toFixed(2)}%
                       </div>
                       <div className="text-[11px] text-muted-foreground">
-                        est. +{routeProfitBnb(route).toFixed(4)}{" "}
+                        est. +{routeProfitNative(route).toFixed(4)}{" "}
                         {chain.quoteSymbol} · net{" "}
                         <span
                           className={cn(
