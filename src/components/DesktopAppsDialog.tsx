@@ -17,6 +17,7 @@ import {
 import { useState } from "react";
 import { api } from "@/convex/_generated/api";
 import { getGrant } from "@/lib/gate";
+import { userSafeBackendError } from "@/lib/backend-outage";
 import { WhatsAppMessageButton } from "@/components/WhatsAppMessageButton";
 import { copyText } from "@/components/copy-text";
 import { Button } from "@/components/ui/button";
@@ -332,7 +333,7 @@ function OperatorWindow() {
     } catch (err) {
       setGuestPassphraseVerified(false);
       setGuestPassphraseError(
-        err instanceof Error ? err.message : "Invalid passphrase.",
+        userSafeBackendError(err, "Invalid passphrase."),
       );
     } finally {
       setGuestPassphraseBusy(false);

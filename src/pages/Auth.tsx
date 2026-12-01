@@ -440,7 +440,7 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
     } catch (err) {
       setGuestGateVerified(false);
       setGuestGateError(
-        err instanceof Error ? err.message : "Invalid passphrase.",
+        userSafeBackendError(err, "Invalid passphrase."),
       );
     } finally {
       setGuestGateBusy(false);

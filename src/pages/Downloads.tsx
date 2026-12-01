@@ -19,6 +19,7 @@ import {
   XCircle,
 } from "lucide-react";
 import { resolveConvexUrl } from "@/lib/convex-url";
+import { userSafeBackendError } from "@/lib/backend-outage";
 import { useState } from "react";
 import { Link } from "react-router";
 import logo from "@/assets/logo.svg";
@@ -277,7 +278,7 @@ function DownloadGate({ children }: { children: React.ReactNode }) {
       );
       setVerified(true);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Invalid passphrase.");
+      setError(userSafeBackendError(err, "Invalid passphrase."));
     } finally {
       setBusy(false);
     }
