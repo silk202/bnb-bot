@@ -121,6 +121,32 @@ describe("backend-outage detection", () => {
     );
   });
 
+  test("userSafeBackendError: a production-redacted ConvexError keeps its data", () => {
+    // What prod actually delivers for `throw new ConvexError("Invalid passphrase.")`:
+    // the envelope is redacted, but `data` survives. This is the fix for the
+    // reported `gate:operatorLogin` Server Error.
+    const redacted = Object.assign(
+      new Error("[CONVEX A(gate:operatorLogin)] [Request ID: 5d3e9343e99133b7] Server Error"),
+      { data: "Invalid passphrase." },
+    );
+    expect(userSafeBackendError(redacted, "Operator login failed.")).toBe(
+      "Invalid passphrase.",
+    );
+    // Object-shaped data with a message field works too.
+    expect(
+      userSafeBackendError({ message: "bare envelope", data: { message: "Too many attempts." } }, "fb"),
+    ).toBe("Too many attempts.");
+  });
+
+  test("convexPlatformFailure: a redacted ConvexError is not an outage", () => {
+    expect(
+      convexPlatformFailure({
+        message: "[CONVEX A(gate:operatorLogin)] [Request ID: abc] Server Error",
+        data: "Invalid passphrase.",
+      }),
+    ).toBeUndefined();
+  });
+
   test("userSafeBackendError: real app errors pass through untouched", () => {
     expect(userSafeBackendError(new Error("Wrong passcode"), "fb")).toBe(
       "Wrong passcode",

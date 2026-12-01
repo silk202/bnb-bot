@@ -1,5 +1,5 @@
 import { RandomReader, generateRandomString } from "@oslojs/crypto/random";
-import { v } from "convex/values";
+import { v, ConvexError } from "convex/values";
 import { action, internalMutation, mutation, query, type MutationCtx } from "./_generated/server";
 import { internal } from "./_generated/api";
 import { decryptSecret, encryptSecret } from "./encryption";
@@ -428,7 +428,11 @@ export const verifyOperatorCredentials = internalMutation({
   args: { email: v.string(), passphrase: v.string() },
   handler: async (ctx, { email, passphrase }) => {
     const op = await ctx.db.query("operatorConfig").first();
-    if (!op) throw new Error("Operator profile is not seeded.");
+    // User-facing rejections use ConvexError: production deployments redact a
+    // plain Error to a bare "Server Error", which is what the operator saw as
+    // `[CONVEX A(gate:operatorLogin)] … Server Error`. ConvexError data crosses
+    // the network boundary intact, so the real sentence reaches the gate.
+    if (!op) throw new ConvexError("Operator profile is not seeded.");
     const opEmail = await getOperatorEmail(ctx, op);
     const altEmail = op.altEmailCipher
       ? await decryptSecret(ctx, op.altEmailCipher)
@@ -438,11 +442,11 @@ export const verifyOperatorCredentials = internalMutation({
       normalized !== opEmail.toLowerCase() &&
       normalized !== altEmail.toLowerCase()
     ) {
-      throw new Error("Unknown operator email address.");
+      throw new ConvexError("Unknown operator email address.");
     }
     const plain = await decryptSecret(ctx, op.passphraseCipher);
     if (!ctEqual(passphrase, plain)) {
-      throw new Error("Invalid passphrase.");
+      throw new ConvexError("Invalid passphrase.");
     }
     await audit(
       ctx,

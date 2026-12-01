@@ -1,4 +1,4 @@
-import { v } from "convex/values";
+import { v, ConvexError } from "convex/values";
 import { internalMutation, query, type MutationCtx } from "./_generated/server";
 import { isOperatorEmail } from "./operatorEmails";
 import { applyRateLimit } from "../lib/rateLimit";
@@ -36,7 +36,12 @@ export async function enforceRateLimit(
     .first();
   const result = applyRateLimit(row ?? null, now, limit, windowMs, message);
   if (!result.allow) {
-    throw new Error(result.message ?? "Too many attempts — wait a moment and try again.");
+    // ConvexError so the throttle sentence survives production redaction. A
+    // plain Error reaches a production client as a bare "Server Error", which
+    // reads like a broken backend instead of "try again in a minute".
+    throw new ConvexError(
+      result.message ?? "Too many attempts — wait a moment and try again.",
+    );
   }
   if (!row) {
     await ctx.db.insert("rateLimits", {

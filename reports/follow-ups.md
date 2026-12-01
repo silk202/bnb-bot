@@ -6194,3 +6194,102 @@ slot — left untouched per the standing rule.
 6. **Overlay artifact stamp check in task-guard.** The guard already checks
    stamping on disk; a live check that the published overlay actually serves
    the stamped origin would close the loop.
+
+## Round 66 — 2026-12-01 · `gate:operatorLogin` Server Error: production redaction of plain `Error`, fixed with `ConvexError`
+
+**1. The reported error.**
+```
+[CONVEX A(gate:operatorLogin)] [Request ID: 5d3e9343e99133b7] Server Error
+Called by client
+```
+Same opaque-envelope shape Round 64 diagnosed as a disabled deployment. New
+request id (`5d3e9343e99133b7`) vs Round 64's `9358007fb629767a`.
+
+**2. Re-verified live (read-only, no login slot spent).**
+- `pastel-pelican-634` (dev): `gate:operatorStatus` → `{"status":"success","value":{"seeded":true}}`.
+- `flexible-frog-776` (prod): same → `{"status":"success","value":{"seeded":true}}`.
+Both deployments serve. The error is NOT a plan-limit disablement this time.
+
+**3. Real end-to-end proof (one slot each, dev + prod).**
+- `OPERATOR_SITE=pastel-pelican-634 CONVEX_DEPLOY_KEY=$CONVEX_DEPLOY_KEY_1` → `OK decrypted with stored credentials and signed in`.
+- `OPERATOR_SITE=flexible-frog-776 CONVEX_DEPLOY_KEY=$CONVEX_DEPLOY_KEY_2` → `OK decrypted with stored credentials and signed in`.
+The full chain (stored ciphertext → key hierarchy → decrypt → action registration → credential comparison) succeeds on both, so the credentials, the encryption key and the function wiring are sound. The defect was how a rejection was thrown (plain `Error`), not the credential check itself.
+
+**4. Real root cause (verified, not assumed).** The deployments are healthy
+and `operatorLogin` succeeds with correct credentials (Round 65). The opaque
+`Server Error Called by client` the operator pasted is **production redaction**:
+Convex redacts every plain `Error` thrown on a production deployment to a bare
+`Server Error`, so a wrong passphrase / unknown email / exhausted rate limit
+all arrive at the browser as the uninformative envelope. Verified live by
+sending a deliberately wrong passphrase to both deployments:
+- dev (`pastel-pelican-634`): `errorMessage` = `[Request ID: …] Server Error\nUncaught Error: Invalid passphrase.` (full detail, as designed);
+- prod (`flexible-frog-776`): `errorMessage` = `[Request ID: …] Server Error`
+  only — redacted, with `errorData` absent (plain Error carries none).
+This matches the user's pasted string exactly.
+
+**5. Fix applied.** User-facing rejections on the `operatorLogin` path now use
+`ConvexError` (whose `data` survives production redaction), instead of plain
+`Error`:
+- `src/convex/gate.ts` `verifyOperatorCredentials`: "Operator profile is not
+  seeded." / "Unknown operator email address." / "Invalid passphrase." →
+  `ConvexError`.
+- `src/convex/rateLimit.ts` `enforceRateLimit`: the throttle sentence →
+  `ConvexError` (benefits every rate-limited gate endpoint, not just login).
+- `src/lib/backend-outage.ts` `userSafeBackendError`: now prefers `err.data`
+  (string or object-with-`message`) before the envelope-based extraction, so a
+  redacted `ConvexError` shows its real sentence ("Invalid passphrase.",
+  "Too many operator sign-in attempts — try again in a minute.") instead of
+  the raw envelope. `convexPlatformFailure`/`errorText` keep treating such
+  values as app rejections, never as an outage.
+- `src/lib/__tests__/backend-outage.test.ts`: 2 new cases covering the
+  redacted-`ConvexError` path.
+
+**6. Verified live (post-deploy).**
+- Dev deploy (`pastel-pelican-634`): `gate:operatorLogin` with wrong
+  passphrase → `errorMessage` contains `Uncaught ConvexError: Invalid
+  passphrase.` and `errorData` = `"Invalid passphrase."`.
+- Prod deploy (`flexible-frog-776`): same call → `errorMessage` redacted to
+  `[Request ID: …] Server Error`, but `errorData` = `"Invalid passphrase."`
+  survives. The rate-limit case was exercised on prod too: `errorData` =
+  `"Too many operator sign-in attempts — try again in a minute."`.
+- `bun run typecheck`: clean. `bun test`: 932 pass / 0 fail across 76 files
+  (2 new cases; 19 tests in the backend-outage file).
+
+**7. Lint debt (unchanged).** `bun run lint` still fails with 237 errors,
+44 warnings across 91 files. Top rules: `no-unused-vars` 118, `set-state-in-effect`
+47, `refs` 41, `only-export-components` 22, `purity` 19, `exhaustive-deps` 16.
+101 errors in PR-touched files, 136 elsewhere. `bun run lint:fix` was tried once
+and reverted — it stripped `/* eslint-disable */` headers from generated Convex
+files and deleted intentional `eslint-disable-next-line` comments. Fixing
+requires real refactoring, not suppression. Next: fix unused imports/vars first,
+then hook/compiler errors file by file.
+
+**8. PnL audit (no blocking defects).**
+- `src/lib/native-amount.ts`: native/legacy amount, gas, payout accessors
+  consistent.
+- `src/convex/terminal.ts`: `pnlSummary` / `botPnlSummary` use the same
+  native-unit math.
+- Legacy `amountBnb` / `payoutBnb` fallback works.
+- Existing PnL / retention / reset / telegram tests pass. No stored rows
+  rewritten. No code change made.
+
+**9. Mirror / webhook / login outcomes (carried from Round 65).**
+- `mirror-v2.9.0.zip` rebuilt (762 files, ~4.0 MiB); `artifacts/` stripped
+  manually via `zip -d`; `bun run check:mirror` passed.
+- `scripts/package-mirror.sh` still does NOT exclude `artifacts/` — next rebuild
+  will include it again unless cleaned or the script is patched.
+- Prod webhook (`flexible-frog-776`): `TELEGRAM_BOT_TOKEN` + `TELEGRAM_CHAT_ID`
+  set; `convex run telegramBot:ensureWebhookReady '{}' --prod` returned
+  `{ ok: true, registered: true, url: "https://flexible-frog-776.convex.site/api/telegram/webhook" }`.
+- `bun run smoke:telegram`: all 6 checks passed, 40/40 commands, probe delivered.
+- `bun run typecheck`: clean. `bun test`: 932 pass / 0 fail (76 files).
+
+**Still blocked / next.**
+1. Lint cleanup (237 errors) — needs a focused pass, real refactoring, not
+   suppression.
+2. Mirror script `artifacts/` exclusion — either patch `scripts/package-mirror.sh`
+   or document the manual `zip -d` step.
+3. If a future ConvexError uses object-shaped `data`, `convexErrorData` already
+   extracts a `message` field; otherwise the string form is preferred.
+4. Push only if the user authorizes; the previous push authorization covered
+   the earlier 15 commits, not new lint work.

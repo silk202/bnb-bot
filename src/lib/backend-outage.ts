@@ -68,6 +68,10 @@ function errorText(err: unknown): string {
   const parts: string[] = [];
   if (typeof candidate.message === "string") parts.push(candidate.message);
   if (typeof candidate.data === "string") parts.push(candidate.data);
+  else if (candidate.data && typeof candidate.data === "object") {
+    const m = (candidate.data as { message?: unknown }).message;
+    if (typeof m === "string") parts.push(m);
+  }
   if (parts.length > 0) return parts.join("\n");
   // Last resort for exotic error classes whose text only shows in toString.
   try {
@@ -135,6 +139,22 @@ export function isBackendPausedError(err: unknown): boolean {
 }
 
 /**
+ * The app-authored payload of a `ConvexError`, when it carries a string (or an
+ * object with a `message` string). Convex delivers this in `err.data` even on a
+ * production deployment, where the envelope's own message is redacted to a bare
+ * "Server Error" — so this is the only place the real sentence survives.
+ */
+function convexErrorData(err: unknown): string | undefined {
+  const data = (err as { data?: unknown } | null)?.data;
+  if (typeof data === "string" && data.trim()) return data.trim();
+  if (data && typeof data === "object") {
+    const message = (data as { message?: unknown }).message;
+    if (typeof message === "string" && message.trim()) return message.trim();
+  }
+  return undefined;
+}
+
+/**
  * Map any caught error to a user-safe message: a disabled/unreachable
  * deployment gets outage copy (with the request id when Convex gave one), an
  * app-authored Error shows its own sentence without the Convex envelope, and
@@ -144,6 +164,8 @@ export function userSafeBackendError(err: unknown, fallback: string): string {
   const platform = convexPlatformFailure(err);
   if (platform) return backendUnavailableMessage(platform.requestId);
   if (isBackendPausedError(err)) return BACKEND_PAUSED_MESSAGE;
+  const data = convexErrorData(err);
+  if (data) return data;
   if (err instanceof Error) {
     const detail = appDetailOf(err.message);
     if (detail) return detail;
