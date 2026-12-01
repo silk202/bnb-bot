@@ -40,7 +40,7 @@ const APP_DETAIL = /\bUncaught\s+(?:Convex)?Error\b/;
 
 /** Short, user-facing explanation reused by every degraded surface. */
 export const BACKEND_PAUSED_MESSAGE =
-  "The FlashBolt backend is temporarily paused. All data is preserved and everything resumes automatically once it's back online.";
+  "Backend temporarily paused. Data preserved; resumes automatically.";
 
 /**
  * Copy for a platform-level failure that arrived with no detail at all — the
@@ -57,7 +57,7 @@ export function backendUnavailableMessage(requestId?: string): string {
   const reference = requestId
     ? ` Reference ${requestId} — quote it if you contact support.`
     : "";
-  return `The FlashBolt backend returned a server error with no details, so this request never reached the app — nothing you entered was checked or changed. Try again in a moment; if it keeps happening the deployment itself needs attention.${reference}`;
+  return `Backend returned a server error with no details — request never reached the app, nothing was checked or changed. Try again shortly; if it persists, the deployment needs attention.${reference}`;
 }
 
 /** Readable text of any thrown value (message/data, else toString). Never throws. */

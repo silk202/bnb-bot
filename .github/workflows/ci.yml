@@ -82,6 +82,26 @@ jobs:
       - name: Test
         run: bun test
 
+      # Serving can be disabled by the provider (free-plan ceiling) even when
+      # every function deploys green. A typecheck and a test run never notice,
+      # so probe the deployment's own operatorStatus endpoint directly and fail
+      # the build on a bare "Server Error" or a missing seeded flag.
+      - name: Probe Convex serving
+        env:
+          VITE_CONVEX_URL: ${{ vars.VITE_CONVEX_URL }}
+        run: |
+          if [ -z "$VITE_CONVEX_URL" ]; then echo "skip: no VITE_CONVEX_URL"; exit 0; fi
+          ORIGIN="${VITE_CONVEX_URL%/}"
+          RESP="$(curl -sS -X POST "${ORIGIN}/api/query" -H 'Content-Type: application/json' -d '{"path":"gate:operatorStatus","args":{},"format":"json"}')"
+          echo "$RESP"
+          case "$RESP" in
+            *'"status":"error"'*) echo "::error::Convex serving is down on $ORIGIN"; exit 1 ;;
+          esac
+          case "$RESP" in
+            *'"seeded":true'*) echo "serving OK on $ORIGIN" ;;
+            *) echo "::error::operatorStatus not seeded on $ORIGIN"; exit 1 ;;
+          esac
+
       # TELEGRAM.md and the /help board are prose and drift silently (two
       # commands once shipped answering but undocumented). This compares both
       # with BOT_COMMAND_SPECS and the real parser, so a new command cannot land

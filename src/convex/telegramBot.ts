@@ -229,7 +229,7 @@ function envTokenPresent(): boolean {
  * waiting for the weekly refresh — the menu the operator sees always matches
  * the commands that answer.
  */
-const BOT_COMMAND_VERSION = 3;
+const BOT_COMMAND_VERSION = 4;
 
 /** Push the command menu to Telegram (idempotent; best-effort). */
 async function pushCommandMenu(token: string): Promise<boolean> {

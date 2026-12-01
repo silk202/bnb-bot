@@ -106,7 +106,7 @@ export function BackendPausedScreen({
           <ZapOff className="size-6 text-amber-500" />
         </div>
         <p className="mt-5 text-lg font-bold tracking-tight">
-          Flash<span className="text-primary">Bolt</span> is on standby
+          Flash<span className="text-primary">Bolt</span> is temporarily unavailable
         </p>
         <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
           {BACKEND_PAUSED_MESSAGE}
@@ -144,7 +144,7 @@ export function BackendPausedNotice() {
       <div className="flex items-start gap-3 rounded-lg border border-amber-500/30 bg-amber-500/10 px-4 py-3">
         <ZapOff className="mt-0.5 size-4 shrink-0 text-amber-500" />
         <div className="min-w-0">
-          <p className="text-sm font-semibold">Backend on standby</p>
+          <p className="text-sm font-semibold">Backend temporarily unavailable</p>
           <p className="mt-0.5 text-xs leading-relaxed text-muted-foreground">
             {BACKEND_PAUSED_MESSAGE}
           </p>

@@ -105,7 +105,7 @@ describe("backend-outage detection", () => {
   test("userSafeBackendError: the bare envelope becomes outage copy with the request id", () => {
     const message = userSafeBackendError(BARE_CLIENT_ERROR, "Operator login failed.");
     expect(message).toContain("9358007fb629767a");
-    expect(message).toContain("nothing you entered was checked");
+    expect(message).toContain("nothing was checked or changed");
     expect(message).not.toContain("[CONVEX");
     expect(message).not.toContain("Server Error");
     // Without a request id the copy still stands on its own.

@@ -6151,3 +6151,46 @@ the end-to-end proof (it spends one of the five login slots).
 3. **`Gate.tsx` still seeds the operator on mount** while the deployment is
    down; the failure is ignored by design, but the standby screen makes the
    seeding moot until serving returns.
+
+## Round 65 — 2026-12-01 · serving restored: finish the bot/telegram surfaces, trim copy, probe CI
+
+**Serving is back.** Both deployments deployed (dev + prod, `npx convex deploy
+--yes`), webhook repaired on dev, command menu pushed (40/40 now match
+`BOT_COMMAND_SPECS`), smoke passes all 6 checks. Operator sign-in still spends a
+slot — left untouched per the standing rule.
+
+**Done this round**
+
+- Trimmed outage copy (`BACKEND_PAUSED_MESSAGE`, `backendUnavailableMessage`) to
+  one or two sentences; dropped "never reached the app" → "request never
+  reached the app".
+- Stopped claiming "standby": the degraded screen now says "temporarily
+  unavailable" instead of "on standby" / "Backend on standby". (Component
+  names unchanged.)
+- Bumped `BOT_COMMAND_VERSION` 3 → 4 so the stale Telegram menu (26/40) got
+  re-pushed; smoke now 40/40.
+- Deployed backend to both deployments; repaired webhook on dev; verified via
+  smoke --dry-run.
+- Added a `Probe Convex serving` step to the `verify` job in `.github/workflows/ci.yml`
+  (curls `gate:operatorStatus`, fails on `status:error` or a missing `seeded:true`).
+
+**Brainstormed follow-ups (not done, offered for later)**
+
+1. **Promote the prod webhook.** The bot runs on dev today (`pastel-pelican-634`).
+   Set `TELEGRAM_BOT_TOKEN` / `TELEGRAM_CHAT_ID` on prod and re-register there
+   so the published app's self-heal owns the webhook (and a dev redeploy can't
+   move it). Needs prod secrets, not a code change.
+2. **Operator sign-in drill.** Run `scripts/operator-login.mjs` against both
+   deployments now that serving is back (one slot each) to prove the real
+   `gate:operatorLogin` path end to end — the exact thing that was broken.
+3. **Mirror rebuild.** `bun run package:mirror` after these commits so the
+   mirror zip carries the trimmed copy and the version bump.
+4. **Lint cleanup.** The 17 pre-existing react-hooks findings in `Gate.tsx` /
+   `OperatorConsole.tsx` and the unused `grant` are the last lint noise; a
+   focused pass would make `lint` blocking.
+5. **Per-chain lifetime PnL itemization on the bot.** The stored
+   `byChainDetail` map is now itemized; the terminal card still prints a
+   cross-chain scalar where a per-chain line would be clearer.
+6. **Overlay artifact stamp check in task-guard.** The guard already checks
+   stamping on disk; a live check that the published overlay actually serves
+   the stamped origin would close the loop.
