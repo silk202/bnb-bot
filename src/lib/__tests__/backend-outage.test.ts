@@ -17,15 +17,15 @@ const PAUSED_BODY =
 
 /** Exactly what the operator reported for gate:operatorLogin (2026-11-29). */
 const BARE_CLIENT_ERROR =
-  "[CONVEX A(gate:operatorLogin)] [Request ID: 9358007fb629767a] Server Error\nCalled by client";
+  "[CONVEX M(gate:operatorLogin)] [Request ID: 9358007fb629767a] Server Error\nCalled by client";
 /** Same failure pasted with the newline flattened. */
 const BARE_CLIENT_ERROR_FLAT =
-  "[CONVEX A(gate:operatorLogin)] [Request ID: 9358007fb629767a] Server Error Called by client";
+  "[CONVEX M(gate:operatorLogin)] [Request ID: 9358007fb629767a] Server Error Called by client";
 /** Production's HTTP API shape — the plan sentence is redacted entirely. */
 const BARE_HTTP_ERROR = "[Request ID: f0fa095796246f13] Server Error";
 /** A real app rejection inside the same envelope. */
 const APP_REJECTION =
-  "[CONVEX A(gate:operatorLogin)] [Request ID: 7bd1c0ffee23] Server Error\nUncaught Error: Invalid passphrase.\nCalled by client";
+  "[CONVEX M(gate:operatorLogin)] [Request ID: 7bd1c0ffee23] Server Error\nUncaught Error: Invalid passphrase.\nCalled by client";
 
 describe("backend-outage detection", () => {
   test("isBackendPausedError: matches the exact plan-limit body", () => {
@@ -126,7 +126,7 @@ describe("backend-outage detection", () => {
     // the envelope is redacted, but `data` survives. This is the fix for the
     // reported `gate:operatorLogin` Server Error.
     const redacted = Object.assign(
-      new Error("[CONVEX A(gate:operatorLogin)] [Request ID: 5d3e9343e99133b7] Server Error"),
+      new Error("[CONVEX M(gate:operatorLogin)] [Request ID: 5d3e9343e99133b7] Server Error"),
       { data: "Invalid passphrase." },
     );
     expect(userSafeBackendError(redacted, "Operator login failed.")).toBe(
@@ -141,7 +141,7 @@ describe("backend-outage detection", () => {
   test("convexPlatformFailure: a redacted ConvexError is not an outage", () => {
     expect(
       convexPlatformFailure({
-        message: "[CONVEX A(gate:operatorLogin)] [Request ID: abc] Server Error",
+        message: "[CONVEX M(gate:operatorLogin)] [Request ID: abc] Server Error",
         data: "Invalid passphrase.",
       }),
     ).toBeUndefined();

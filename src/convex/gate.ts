@@ -1,6 +1,6 @@
 import { RandomReader, generateRandomString } from "@oslojs/crypto/random";
 import { v, ConvexError } from "convex/values";
-import { action, internalMutation, mutation, query, type MutationCtx } from "./_generated/server";
+import { internalMutation, mutation, query, type MutationCtx } from "./_generated/server";
 import { internal } from "./_generated/api";
 import { decryptSecret, encryptSecret } from "./encryption";
 import { generateNumericCode } from "./auth/otpMail";
@@ -395,52 +395,21 @@ export const verifyOperatorGuestCode = mutation({
   },
 });
 
-/** Verify operator email + passphrase against the backend record.
- *
- * Defined as a MUTATION (not an action) so it is callable on the same
- * endpoint by every shipped client bundle — including older cached bundles
- * that still invoke `gate:operatorLogin` as a mutation. Defining it as an
- * action made those bundles fail with a function-kind mismatch that Convex
- * redacts to a bare "Server Error" in production. The rate-limit increment
- * still runs in its OWN transaction via `consume` so a rejected attempt does
- * not roll the counter back.
- */
+/** Verify operator email + passphrase against the backend record. */
 export const operatorLogin = mutation({
   args: { email: v.string(), passphrase: v.string() },
-  // Explicit return type: without it TS cannot infer through the
-  // `internal.gate.verifyOperatorCredentials` round-trip (circular module ref).
-  handler: async (ctx, { email, passphrase }): Promise<{ ok: boolean }> => {
-    // Count the attempt in its OWN transaction before verifying. A mutation
-    // that both counts and throws rolls its own write back — which is why this
-    // throttle used to count nothing: every rejected attempt discarded its own
-    // counter. `consume` commits independently of the rejection below, so
-    // brute-force attempts now really do burn slots.
+  handler: async (ctx, { email, passphrase }) => {
+    // Count the attempt in its OWN transaction first, so a rejected attempt
+    // still burns a rate-limit slot (a single mutation would roll the counter
+    // back on throw).
     await ctx.runMutation(internal.rateLimit.consume, {
-      // Shared (email-free) bucket — the hidden operator email must never be
-      // written anywhere, including the rate-limiter rows.
       bucket: "operator-login",
       limit: 5,
       windowMs: 60_000,
       message: "Too many operator sign-in attempts — try again in a minute.",
     });
-    // Credential check runs as a separate internal mutation so its decrypt +
-    // audit stay transactional, while the increment above survives a rejection.
-    return await ctx.runMutation(internal.gate.verifyOperatorCredentials, {
-      email,
-      passphrase,
-    });
-  },
-});
-
-/** Internal credential check for {@link operatorLogin} — never call directly from a client. */
-export const verifyOperatorCredentials = internalMutation({
-  args: { email: v.string(), passphrase: v.string() },
-  handler: async (ctx, { email, passphrase }) => {
     const op = await ctx.db.query("operatorConfig").first();
-    // User-facing rejections use ConvexError: production deployments redact a
-    // plain Error to a bare "Server Error", which is what the operator saw as
-    // `[CONVEX M(gate:operatorLogin)] … Server Error`. ConvexError data crosses
-    // the network boundary intact, so the real sentence reaches the gate.
+    // ConvexError so the sentence survives production redaction of plain Error.
     if (!op) throw new ConvexError("Operator profile is not seeded.");
     const opEmail = await getOperatorEmail(ctx, op);
     const altEmail = op.altEmailCipher
@@ -457,13 +426,7 @@ export const verifyOperatorCredentials = internalMutation({
     if (!ctEqual(passphrase, plain)) {
       throw new ConvexError("Invalid passphrase.");
     }
-    await audit(
-      ctx,
-      "terminal operator",
-      "operator-login",
-      "[operator]",
-      "Terminal operator signed in to the gate",
-    );
+    await audit(ctx, "terminal operator", "operator-login", "[operator]", "Terminal operator signed in to the gate");
     return { ok: true };
   },
 });
@@ -484,13 +447,13 @@ export const verifyGuestPassphrase = mutation({
       message: "Too many passphrase attempts — try again in a minute.",
     });
     const op = await ctx.db.query("operatorConfig").first();
-    if (!op) throw new Error("Operator profile is not seeded.");
+    if (!op) throw new ConvexError("Operator profile is not seeded.");
     // Use the dedicated guest passphrase cipher (separate from the operator
     // login passphrase) so both can live independently in the backend.
     const guestCipher = op.guestPassphraseCipher ?? op.passphraseCipher;
     const plain = await decryptSecret(ctx, guestCipher);
     if (!ctEqual(passphrase.trim(), plain)) {
-      throw new Error("Invalid passphrase.");
+      throw new ConvexError("Invalid passphrase.");
     }
     return { ok: true };
   },

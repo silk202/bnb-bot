@@ -1,8 +1,8 @@
 /**
  * Client/deployment version skew.
  *
- * `gate:operatorLogin` is a Mutation. A client bundle built before that change
- * still calls it as a Mutation, and Convex answers:
+ * `gate:operatorLogin` is now a Mutation. An older (cached) client bundle
+ * still calls it as an Action, and Convex answers:
  *
  *   "Trying to execute gate.js:operatorLogin as Action, but it is defined as
  *    Mutation. Called by client"
