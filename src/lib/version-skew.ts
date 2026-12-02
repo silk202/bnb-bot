@@ -1,11 +1,11 @@
 /**
  * Client/deployment version skew.
  *
- * `gate:operatorLogin` is an Action. A client bundle built before that change
+ * `gate:operatorLogin` is a Mutation. A client bundle built before that change
  * still calls it as a Mutation, and Convex answers:
  *
- *   "Trying to execute gate.js:operatorLogin as Mutation, but it is defined as
- *    Action. Called by client"
+ *   "Trying to execute gate.js:operatorLogin as Action, but it is defined as
+ *    Mutation. Called by client"
  *
  * Nothing is wrong with the deployment, and retrying cannot help — the running
  * page is older than the backend. Saying so beats showing a raw server error,
