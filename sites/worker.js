@@ -147,6 +147,20 @@ function wantsHtmlDocument(request) {
 
 export default {
   async fetch(request, env) {
+    // Production canonical redirect: when a site environment is configured with
+    // a canonical origin (Sites secret `CANONICAL_ORIGIN`), every request is
+    // sent there permanently. This lets a retired Freebuff Sites environment
+    // (e.g. the old production freebuff.page URL) point at the new production
+    // home (taengine.freebuff.app) without serving stale content. Environments
+    // without the binding (preview) keep serving the app normally.
+    const canonical = env?.CANONICAL_ORIGIN ?? env?.REDIRECT_TO;
+    if (typeof canonical === "string" && /^https?:\/\//i.test(canonical.trim())) {
+      const target = new URL(canonical.trim());
+      const url = new URL(request.url);
+      const destination = new URL(url.pathname + url.search, target);
+      return Response.redirect(destination.toString(), 301);
+    }
+
     const response = await env.ASSETS.fetch(request);
     if (!wantsHtmlDocument(request) || !response.ok) return response;
 
