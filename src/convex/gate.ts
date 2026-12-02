@@ -395,8 +395,17 @@ export const verifyOperatorGuestCode = mutation({
   },
 });
 
-/** Verify operator email + passphrase against the backend record. */
-export const operatorLogin = action({
+/** Verify operator email + passphrase against the backend record.
+ *
+ * Defined as a MUTATION (not an action) so it is callable on the same
+ * endpoint by every shipped client bundle — including older cached bundles
+ * that still invoke `gate:operatorLogin` as a mutation. Defining it as an
+ * action made those bundles fail with a function-kind mismatch that Convex
+ * redacts to a bare "Server Error" in production. The rate-limit increment
+ * still runs in its OWN transaction via `consume` so a rejected attempt does
+ * not roll the counter back.
+ */
+export const operatorLogin = mutation({
   args: { email: v.string(), passphrase: v.string() },
   // Explicit return type: without it TS cannot infer through the
   // `internal.gate.verifyOperatorCredentials` round-trip (circular module ref).
@@ -430,7 +439,7 @@ export const verifyOperatorCredentials = internalMutation({
     const op = await ctx.db.query("operatorConfig").first();
     // User-facing rejections use ConvexError: production deployments redact a
     // plain Error to a bare "Server Error", which is what the operator saw as
-    // `[CONVEX A(gate:operatorLogin)] … Server Error`. ConvexError data crosses
+    // `[CONVEX M(gate:operatorLogin)] … Server Error`. ConvexError data crosses
     // the network boundary intact, so the real sentence reaches the gate.
     if (!op) throw new ConvexError("Operator profile is not seeded.");
     const opEmail = await getOperatorEmail(ctx, op);

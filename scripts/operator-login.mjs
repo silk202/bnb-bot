@@ -113,7 +113,7 @@ const creds = await credentials();
 
 let res;
 try {
-  res = await fetch(`https://${SITE}.convex.cloud/api/action`, {
+  res = await fetch(`https://${SITE}.convex.cloud/api/mutation`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ path: "gate:operatorLogin", args: { email: creds.email, passphrase: creds.passphrase } }),

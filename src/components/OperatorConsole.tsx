@@ -439,7 +439,7 @@ const [deliveryPref, setDeliveryPrefDraft] = useState<
   };
 
   // ---- subscriber registry unlock (either operator default email + passphrase) ----
-  const operatorLogin = useAction(api.gate.operatorLogin);
+  const operatorLogin = useMutation(api.gate.operatorLogin);
   const exportCsv = useMutation(api.gate.exportSubscribersCsv);
   const [registryUnlocked, setRegistryUnlocked] = useState(() => {
     try {

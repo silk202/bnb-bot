@@ -6,7 +6,7 @@ import {
   markBackendOutage,
   userSafeBackendError,
 } from "@/lib/backend-outage";
-import { useAction, useMutation, useQuery } from "convex/react";
+import { useMutation, useQuery } from "convex/react";
 import {
   ArrowRight,
   KeyRound,
@@ -47,7 +47,7 @@ import { Label } from "@/components/ui/label";
 export default function GatePage() {
   const navigate = useNavigate();
   const seedOperator = useMutation(api.gate.seedOperator);
-  const operatorLogin = useAction(api.gate.operatorLogin);
+  const operatorLogin = useMutation(api.gate.operatorLogin);
   const subscriberLogin = useMutation(api.gate.subscriberLogin);
   const operatorStatus = useQuery(api.gate.operatorStatus);
 

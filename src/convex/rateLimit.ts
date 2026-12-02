@@ -62,7 +62,7 @@ export async function enforceRateLimit(
 /**
  * Consume one slot of a fixed window, committed in its own transaction.
  *
- * Called from actions (see `gate.operatorLogin`) so the increment SURVIVES a
+ * Called from mutations (see `gate.operatorLogin`) so the increment SURVIVES a
  * rejected request. A mutation that counts and then throws rolls its own
  * write back — which is exactly why the operator-login throttle used to count
  * nothing: every failed attempt erased its own counter.
