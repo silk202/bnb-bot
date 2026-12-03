@@ -434,7 +434,12 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
     setGuestGateBusy(true);
     setGuestGateError(null);
     try {
-      await verifyGuestPassphrase({ passphrase: guestGatePassphrase });
+      const res = await verifyGuestPassphrase({ passphrase: guestGatePassphrase });
+      if (!res || !res.ok) {
+        setGuestGateVerified(false);
+        setGuestGateError((res && res.error) || "Invalid passphrase.");
+        return;
+      }
       setGuestGateVerified(true);
       setGuestGateError(null);
     } catch (err) {

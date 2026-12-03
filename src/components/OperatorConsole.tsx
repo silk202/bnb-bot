@@ -457,7 +457,11 @@ const [deliveryPref, setDeliveryPrefDraft] = useState<
     setRegistryBusy(true);
     setRegistryError(null);
     try {
-      await operatorLogin({ email: registryEmail, passphrase: registryPassphrase });
+      const res = await operatorLogin({ email: registryEmail, passphrase: registryPassphrase });
+      if (!res || !res.ok) {
+        setRegistryError((res && res.error) || "Unlock failed — check the email and passphrase.");
+        return;
+      }
       setRegistryUnlocked(true);
       try {
         sessionStorage.setItem("fb-registry-unlocked", "1");

@@ -326,7 +326,12 @@ function OperatorWindow() {
     setGuestPassphraseBusy(true);
     setGuestPassphraseError(null);
     try {
-      await verifyGuestPassphrase({ passphrase: guestPassphrase });
+      const res = await verifyGuestPassphrase({ passphrase: guestPassphrase });
+      if (!res || !res.ok) {
+        setGuestPassphraseVerified(false);
+        setGuestPassphraseError((res && res.error) || "Invalid passphrase.");
+        return;
+      }
       setGuestPassphraseVerified(true);
       // After passphrase verified, open the code popup
       await openGuestCodePopup();

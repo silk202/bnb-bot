@@ -271,7 +271,11 @@ function DownloadGate({ children }: { children: React.ReactNode }) {
     setBusy(true);
     setError(null);
     try {
-      await verifyGuestPassphrase({ passphrase: passphrase.trim() });
+      const res = await verifyGuestPassphrase({ passphrase: passphrase.trim() });
+      if (!res || !res.ok) {
+        setError((res && res.error) || "Invalid passphrase.");
+        return;
+      }
       window.localStorage.setItem(
         DOWNLOAD_GATE_KEY,
         JSON.stringify({ verified: true, ts: Date.now() }),

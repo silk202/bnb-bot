@@ -115,7 +115,11 @@ export default function GatePage() {
     setOpBusy(true);
     setOpError(null);
     try {
-      await operatorLogin({ email: opEmail, passphrase: opPassphrase });
+      const res = await operatorLogin({ email: opEmail, passphrase: opPassphrase });
+      if (!res || !res.ok) {
+        setOpError((res && res.error) || "Operator login failed.");
+        return;
+      }
       const grantData = {
         role: "operator" as const,
         email: opEmail.trim().toLowerCase(),

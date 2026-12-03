@@ -62,10 +62,10 @@ export async function enforceRateLimit(
 /**
  * Consume one slot of a fixed window, committed in its own transaction.
  *
- * Called from mutations (see `gate.operatorLogin`) so the increment SURVIVES a
- * rejected request. A mutation that counts and then throws rolls its own
- * write back — which is exactly why the operator-login throttle used to count
- * nothing: every failed attempt erased its own counter.
+ * Called from mutations (see `gate.operatorLogin`). For the increment to
+ * survive a rejected attempt, the caller must RETURN (not throw) on credential
+ * failure — a throw rolls back the whole transaction, including this counter.
+ * `consume` itself throws only when the limit is exceeded (before any write).
  */
 export const consume = internalMutation({
   args: {
