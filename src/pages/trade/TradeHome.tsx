@@ -526,7 +526,7 @@ function DepositModal({
       setConnected({ wallet: id, addr });
       toast.success(`${id} connected — your address is filled below`);
     } catch (err) {
-      toast.error(userSafeBackendError(err, "Could not connect wallet"));
+      toast.error(err instanceof Error ? err.message : "Could not connect wallet");
     }
   };
 
@@ -1266,7 +1266,7 @@ function WithdrawModal({ open, onClose }: { open: boolean; onClose: () => void }
       setConnectedFrom(id);
       toast.success(`${id} connected — destination filled`);
     } catch (err) {
-      toast.error(userSafeBackendError(err, "Could not connect wallet"));
+      toast.error(err instanceof Error ? err.message : "Could not connect wallet");
     }
   };
 

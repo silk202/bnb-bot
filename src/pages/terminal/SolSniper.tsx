@@ -420,7 +420,7 @@ export default function SolSniper() {
         });
       }
     } catch (e) {
-      const msg = userSafeBackendError(e, "import failed");
+      const msg = e instanceof SolImportError ? e.message : e instanceof Error ? e.message : "import failed";
       toast.error("Import failed", { description: msg });
       setImportResult(null);
     } finally {

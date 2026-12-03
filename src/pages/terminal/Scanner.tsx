@@ -1533,7 +1533,7 @@ export default function Scanner() {
         addScannerEvent("error", `Auto-arb error: ${route.symbol}`, { symbol: route.symbol });
         playAlert();
         toast.error(`Auto-arb failed: ${route.symbol}`, {
-          description: userSafeBackendError(error, "Execution reverted. Zero gas fee on revert."),
+          description: error instanceof Error ? error.message : "Execution reverted. Zero gas fee on revert.",
         });
       }
     } finally {
