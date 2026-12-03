@@ -81,7 +81,7 @@ function SubscriberActivation({ os }: { os: string }) {
     } catch (error) {
       setResult({
         ok: false,
-        message: error instanceof Error ? error.message : "Activation failed.",
+        message: userSafeBackendError(error, "Activation failed."),
       });
     } finally {
       setBusy(false);
@@ -315,7 +315,7 @@ function OperatorWindow() {
       }
       setEmailDone(true);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not verify the email.");
+      setError(userSafeBackendError(err, "Could not verify the email."));
     } finally {
       setBusy(false);
     }
@@ -356,7 +356,7 @@ function OperatorWindow() {
       setGuestError(null);
       setGuestOpen(true);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not generate a guest code.");
+      setError(userSafeBackendError(err, "Could not generate a guest code."));
     } finally {
       setBusy(false);
     }
@@ -377,7 +377,7 @@ function OperatorWindow() {
       setGuestCode("");
     } catch (err) {
       setGuestError(
-        err instanceof Error ? err.message : "Could not generate a fresh guest code.",
+        userSafeBackendError(err, "Could not generate a fresh guest code."),
       );
     } finally {
       setGuestBusy(false);
@@ -401,7 +401,7 @@ function OperatorWindow() {
       setGuestDone(true);
     } catch (err) {
       setGuestError(
-        err instanceof Error ? err.message : "The guest code is incorrect.",
+        userSafeBackendError(err, "The guest code is incorrect."),
       );
       setGuestCode("");
     } finally {

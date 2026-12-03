@@ -477,7 +477,7 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
       enterTerminalAfterAuth();
     } catch (err) {
       setError(
-        `Failed to sign in as guest: ${err instanceof Error ? err.message : "Unknown error"}`,
+        userSafeBackendError(err, "Failed to sign in as guest."),
       );
     } finally {
       setIsLoading(false);
@@ -499,7 +499,7 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
       }
     } catch (err) {
       setGuestError(
-        err instanceof Error ? err.message : "Could not generate a fresh guest code.",
+        userSafeBackendError(err, "Could not generate a fresh guest code."),
       );
     } finally {
       setGuestBusy(false);
@@ -557,7 +557,7 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
       enterTerminalAfterAuth();
     } catch (err) {
       setGuestError(
-        err instanceof Error ? err.message : "The guest code is incorrect.",
+        userSafeBackendError(err, "The guest code is incorrect."),
       );
       setGuestCode("");
     } finally {
@@ -575,7 +575,7 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
       setForgotPasscodeMsg("Reset link sent to your default delivery. Check your email and WhatsApp.");
     } catch (err) {
       setGuestError(
-        err instanceof Error ? err.message : "Could not send reset link.",
+        userSafeBackendError(err, "Could not send reset link."),
       );
     } finally {
       setForgotPasscodeBusy(false);

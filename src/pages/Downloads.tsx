@@ -133,7 +133,7 @@ function ActivationPanel({ os }: { os: string }) {
     } catch (error) {
       setResult({
         ok: false,
-        message: error instanceof Error ? error.message : "Activation failed.",
+        message: userSafeBackendError(error, "Activation failed."),
       });
     } finally {
       setBusy(false);
