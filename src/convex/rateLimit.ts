@@ -1,5 +1,5 @@
 import { v, ConvexError } from "convex/values";
-import { internalMutation, query, type MutationCtx } from "./_generated/server";
+import { query, type MutationCtx } from "./_generated/server";
 import { isOperatorEmail } from "./operatorEmails";
 import { applyRateLimit } from "../lib/rateLimit";
 
@@ -11,8 +11,9 @@ import { applyRateLimit } from "../lib/rateLimit";
  * package), so instead of faking it this module implements a real, honest
  * server-side limiter: one `rateLimits` row per bucket holding the current
  * window start + consumed count. Every call enforces the window; over-limit
- * calls throw a plain Error the UI already surfaces. Nothing is simulated —
- * the limit is enforced by the backend on every single call.
+ * calls throw a ConvexError so the throttle sentence survives production
+ * redaction. Nothing is simulated — the limit is enforced by the backend on
+ * every single call.
  *
  * Operator-related endpoints use shared (email-free) buckets so the hidden
  * operator email is never written anywhere; subscriber endpoints scope by
@@ -60,25 +61,13 @@ export async function enforceRateLimit(
 }
 
 /**
- * Consume one slot of a fixed window, committed in its own transaction.
- *
- * Called from mutations (see `gate.operatorLogin`). For the increment to
- * survive a rejected attempt, the caller must RETURN (not throw) on credential
- * failure — a throw rolls back the whole transaction, including this counter.
- * `consume` itself throws only when the limit is exceeded (before any write).
+ * Note: rate-limit consumption is inlined into each mutation that needs it
+ * (see `gate.operatorLogin`). A nested `ctx.runMutation` runs in the SAME
+ * transaction as its caller, so the indirection bought no isolation; inlining
+ * keeps the counter write in the caller's transaction and makes the handler
+ * testable with a plain in-memory ctx. Credential failures must RETURN (not
+ * throw) so the increment commits and brute force is throttled.
  */
-export const consume = internalMutation({
-  args: {
-    bucket: v.string(),
-    limit: v.number(),
-    windowMs: v.number(),
-    message: v.optional(v.string()),
-  },
-  handler: async (ctx, args) => {
-    await enforceRateLimit(ctx, args);
-    return null;
-  },
-});
 
 /**
  * Operator console view — the currently active rate-limit buckets (real

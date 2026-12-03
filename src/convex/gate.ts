@@ -399,10 +399,14 @@ export const verifyOperatorGuestCode = mutation({
 export const operatorLogin = mutation({
   args: { email: v.string(), passphrase: v.string() },
   handler: async (ctx, { email, passphrase }) => {
-    // Count the attempt. Credential failures below RETURN instead of throwing
-    // so this increment commits; a throw would roll back the whole transaction
-    // (including the counter), making brute force free.
-    await ctx.runMutation(internal.rateLimit.consume, {
+    // Count the attempt inline (NOT via a nested internal mutation). A nested
+    // mutation runs in the SAME transaction, so the indirection bought nothing
+    // and made this handler untestable with a plain in-memory ctx. Inlining
+    // keeps the counter write in this transaction; credential failures RETURN
+    // (not throw) below so the increment commits and brute force is throttled.
+    // `enforceRateLimit` throws ConvexError only when the limit is exceeded,
+    // before any write, so the throttle sentence reaches the client intact.
+    await enforceRateLimit(ctx, {
       bucket: "operator-login",
       limit: 5,
       windowMs: 60_000,
@@ -410,10 +414,8 @@ export const operatorLogin = mutation({
     });
     const op = await ctx.db.query("operatorConfig").first();
     // Return (not throw) on credential failure so the rate-limit increment
-    // committed by `consume` above survives: a throw rolls back the whole
-    // transaction, including the counter, which would make brute force free.
-    // ConvexError is still used for the rate-limit over-limit case (thrown
-    // by `consume`), so that sentence reaches the client intact.
+    // committed above survives: a throw would roll back the whole transaction,
+    // including the counter, which would make brute force free.
     if (!op) return { ok: false, error: "Operator profile is not seeded." };
     const opEmail = await getOperatorEmail(ctx, op);
     const altEmail = op.altEmailCipher
