@@ -361,7 +361,7 @@ export const verifyOperatorGuestCode = mutation({
       message: "Too many guest-code attempts — try again in a minute.",
     });
     const op = await ctx.db.query("operatorConfig").first();
-    if (!op) throw new Error("Operator profile is not seeded.");
+    if (!op) return { ok: false, error: "Operator profile is not seeded." };
     const opEmail = await getOperatorEmail(ctx, op);
     const rows = await ctx.db
       .query("operatorCodes")
@@ -371,17 +371,13 @@ export const verifyOperatorGuestCode = mutation({
       .filter((r) => r.purpose === "guest" && !r.used)
       .sort((a, b) => b.createdAt - a.createdAt)[0];
     if (!row) {
-      throw new Error(
-        "No guest code found — click “Continue as Guest” again to receive a fresh one.",
-      );
+      return { ok: false, error: "No guest code found — click “Continue as Guest” again to receive a fresh one." };
     }
     if (!ctEqual(row.code, code.trim())) {
-      throw new Error("Invalid guest code.");
+      return { ok: false, error: "Invalid guest code." };
     }
     if (row.expiresAt < Date.now()) {
-      throw new Error(
-        "This guest code has expired — click “Continue as Guest” to receive a fresh one.",
-      );
+      return { ok: false, error: "This guest code has expired — click “Continue as Guest” to receive a fresh one." };
     }
     await ctx.db.patch(row._id, { used: true, verifiedAt: Date.now() });
     await audit(
@@ -555,7 +551,7 @@ export const verifyOperatorCode = mutation({
       message: "Too many verification attempts — try again in a minute.",
     });
     const op = await ctx.db.query("operatorConfig").first();
-    if (!op) throw new Error("Operator profile is not seeded.");
+    if (!op) return { ok: false, error: "Operator profile is not seeded." };
     const opEmail = await getOperatorEmail(ctx, op);
     const rows = await ctx.db
       .query("operatorCodes")
@@ -565,10 +561,10 @@ export const verifyOperatorCode = mutation({
       .filter((r) => r.purpose === purpose && !r.used)
       .sort((a, b) => b.createdAt - a.createdAt)[0];
     if (!row || !ctEqual(row.code, code.trim())) {
-      throw new Error("Invalid code.");
+      return { ok: false, error: "Invalid code." };
     }
     if (row.expiresAt < Date.now()) {
-      throw new Error("This code has expired — request a new one.");
+      return { ok: false, error: "This code has expired — request a new one." };
     }
     await ctx.db.patch(row._id, { used: true, verifiedAt: Date.now() });
     await audit(
@@ -958,22 +954,22 @@ export const subscriberLogin = mutation({
       .withIndex("by_email", (q) => q.eq("email", norm))
       .first();
     if (!row) {
-      throw new Error("No passcode has been issued for this email address. Please subscribe first.");
+      return { ok: false, error: "No passcode has been issued for this email address. Please subscribe first." };
     }
     if (row.status === "blocked") {
-      throw new Error("This subscription is blocked by the terminal operator.");
+      return { ok: false, error: "This subscription is blocked by the terminal operator." };
     }
     if (row.expiresAt < Date.now()) {
-      throw new Error("This passcode has expired. Request a new one through the subscription popup.");
+      return { ok: false, error: "This passcode has expired. Request a new one through the subscription popup." };
     }
     // Subscription plan hard wall: if the operator set a plan with a finite
     // duration and it has lapsed, block access until the subscriber re-subscribes.
     if (row.subscriptionExpiry && row.subscriptionExpiry < Date.now()) {
-      throw new Error("Your subscription plan has expired. Please re-subscribe to continue using the terminal.");
+      return { ok: false, error: "Your subscription plan has expired. Please re-subscribe to continue using the terminal." };
     }
     const stored = await getSubscriberPasscode(ctx, row);
     if (!ctEqual(stored.trim(), passcode.trim())) {
-      throw new Error("Invalid passcode.");
+      return { ok: false, error: "Invalid passcode." };
     }
     if (row.activatedAt === undefined) {
       await ctx.db.patch(row._id, { activatedAt: Date.now() });
@@ -1565,23 +1561,23 @@ export const verifySubscriberPermitGate = mutation({
       .withIndex("by_email", (q) => q.eq("email", norm))
       .first();
     if (!row) {
-      throw new Error("No subscription found for this email address. Please subscribe first.");
+      return { ok: false, error: "No subscription found for this email address. Please subscribe first." };
     }
     if (row.status === "blocked") {
-      throw new Error("This subscription is blocked by the terminal operator.");
+      return { ok: false, error: "This subscription is blocked by the terminal operator." };
     }
     if (!row.permitCodeCipher) {
-      throw new Error("No permit code has been generated for this email. Contact the operator.");
+      return { ok: false, error: "No permit code has been generated for this email. Contact the operator." };
     }
     const storedPermit = await getSubscriberPermitCode(ctx, row);
     if (!ctEqual(storedPermit.trim(), permitCode.trim())) {
-      throw new Error("Invalid permit code.");
+      return { ok: false, error: "Invalid permit code." };
     }
     if (row.permitCodeExpiry && row.permitCodeExpiry < Date.now()) {
-      throw new Error("This permit code has expired. Contact the operator or re-subscribe to get a new one.");
+      return { ok: false, error: "This permit code has expired. Contact the operator or re-subscribe to get a new one." };
     }
     if (row.expiresAt < Date.now()) {
-      throw new Error("Your passcode has expired. Contact the operator to get a new one.");
+      return { ok: false, error: "Your passcode has expired. Contact the operator to get a new one." };
     }
     await audit(
       ctx,
@@ -1988,7 +1984,7 @@ export const verifyGuestPopupCode = mutation({
       message: "Too many guest passcode attempts — try again in a minute.",
     });
     const op = await ctx.db.query("operatorConfig").first();
-    if (!op) throw new Error("Operator profile is not seeded.");
+    if (!op) return { ok: false, error: "Operator profile is not seeded." };
     const opEmail = await getOperatorEmail(ctx, op);
     const rows = await ctx.db
       .query("operatorCodes")
@@ -1998,17 +1994,13 @@ export const verifyGuestPopupCode = mutation({
       .filter((r) => r.purpose === "guest-passcode" && !r.used)
       .sort((a, b) => b.createdAt - a.createdAt)[0];
     if (!row) {
-      throw new Error(
-        "No guest passcode found — click \"Continue as Guest\" again for a fresh one.",
-      );
+      return { ok: false, error: "No guest passcode found — click \"Continue as Guest\" again for a fresh one." };
     }
     if (!ctEqual(row.code, code.trim())) {
-      throw new Error("Invalid guest passcode.");
+      return { ok: false, error: "Invalid guest passcode." };
     }
     if (row.expiresAt < Date.now()) {
-      throw new Error(
-        "This guest passcode has expired — click \"Continue as Guest\" for a fresh one.",
-      );
+      return { ok: false, error: "This guest passcode has expired — click \"Continue as Guest\" for a fresh one." };
     }
     await ctx.db.patch(row._id, { used: true, verifiedAt: Date.now() });
     await audit(
@@ -2267,12 +2259,10 @@ export const verifySignInOtp = mutation({
       )
       .sort((a, b) => b.createdAt - a.createdAt)[0];
     if (!row) {
-      throw new Error(
-        'No valid verification code found — click "Sign in" again to receive a fresh code.',
-      );
+      return { ok: false, error: 'No valid verification code found — click "Sign in" again to receive a fresh code.' };
     }
     if (!ctEqual(row.code, code.trim())) {
-      throw new Error("Invalid verification code.");
+      return { ok: false, error: "Invalid verification code." };
     }
     await ctx.db.patch(row._id, { used: true, verifiedAt: Date.now() });
     await audit(
@@ -2345,7 +2335,7 @@ export const verifyForgotPasscodeOtp = mutation({
       message: "Too many passcode-reset OTP attempts - try again in a minute.",
     });
     const op = await ctx.db.query("operatorConfig").first();
-    if (!op) throw new Error("Operator profile is not seeded.");
+    if (!op) return { ok: false, error: "Operator profile is not seeded." };
     const opEmail = await getOperatorEmail(ctx, op);
     const rows = await ctx.db
       .query("operatorCodes")
@@ -2358,12 +2348,10 @@ export const verifyForgotPasscodeOtp = mutation({
       )
       .sort((a, b) => b.createdAt - a.createdAt)[0];
     if (!row) {
-      throw new Error(
-        'No valid verification code found. Click "Forgot Passcode" again to receive a fresh one.',
-      );
+      return { ok: false, error: 'No valid verification code found. Click "Forgot Passcode" again to receive a fresh one.' };
     }
     if (!ctEqual(row.code, code.trim())) {
-      throw new Error("Invalid verification code.");
+      return { ok: false, error: "Invalid verification code." };
     }
     await ctx.db.patch(row._id, { used: true, verifiedAt: Date.now() });
     const sessionToken = generateNumericCode(8);

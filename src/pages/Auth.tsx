@@ -345,7 +345,12 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
       if (otpView?.kind === "verify") {
         if (otpIsCustom) {
           // Custom sign-in OTP — verify against our backend
-          await verifySignInOtp({ email: otpView.email, code: otp });
+          const otpRes = await verifySignInOtp({ email: otpView.email, code: otp });
+          if (!otpRes || !otpRes.ok) {
+            setError((otpRes && otpRes.error) || "Invalid verification code.");
+            setIsLoading(false);
+            return;
+          }
         } else {
           // Convex auth OTP — verify through the auth provider
           await signIn("password", {
@@ -519,10 +524,20 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
       const mode = getGuestPasscodeMode?.mode ?? "popup";
       if (mode === "popup" && popupDisplayedCode) {
         // Popup mode: verify the code displayed in the popup window.
-        await verifyGuestPopupCode({ code: guestCode });
+        const res = await verifyGuestPopupCode({ code: guestCode });
+        if (!res || !res.ok) {
+          setGuestError((res && res.error) || "Invalid guest passcode.");
+          setGuestBusy(false);
+          return;
+        }
       } else {
         // Email mode: verify the emailed code.
-        await verifyGuestCode({ code: guestCode });
+        const res = await verifyGuestCode({ code: guestCode });
+        if (!res || !res.ok) {
+          setGuestError((res && res.error) || "Invalid guest code.");
+          setGuestBusy(false);
+          return;
+        }
       }
       const verifiedCode = guestCode.trim();
       setGuestOpen(false);

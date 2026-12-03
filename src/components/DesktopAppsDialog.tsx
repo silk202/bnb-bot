@@ -396,9 +396,19 @@ function OperatorWindow() {
     try {
       const mode = getGuestPasscodeMode?.mode ?? "popup";
       if (mode === "popup" && popupDisplayedCode) {
-        await verifyGuestPopupCode({ code: guestCode });
+        const res = await verifyGuestPopupCode({ code: guestCode });
+        if (!res || !res.ok) {
+          setGuestError((res && res.error) || "The guest code is incorrect.");
+          setGuestCode("");
+          return;
+        }
       } else {
-        await verifyGuestCode({ code: guestCode });
+        const res = await verifyGuestCode({ code: guestCode });
+        if (!res || !res.ok) {
+          setGuestError((res && res.error) || "The guest code is incorrect.");
+          setGuestCode("");
+          return;
+        }
       }
       setGuestOpen(false);
       setGuestCode("");

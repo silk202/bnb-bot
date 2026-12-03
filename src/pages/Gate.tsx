@@ -143,7 +143,11 @@ export default function GatePage() {
     setSubError(null);
     try {
       const res = await subscriberLogin({ email: subEmail, passcode: subPasscode });
-      setGrant({ role: "subscriber", email: res.email, grantedAt: Date.now() });
+      if (!res || !res.ok) {
+        setSubError((res && res.error) || "Invalid credentials.");
+        return;
+      }
+      setGrant({ role: "subscriber", email: res.email!, grantedAt: Date.now() });
       toast.success("Access granted — opening the landing page.");
       navigate("/home");
     } catch (err) {
@@ -180,7 +184,11 @@ export default function GatePage() {
     setForgotError(null);
     try {
       const res = await verifyForgotOtp({ code: forgotOtp });
-      setForgotSessionToken(res.sessionToken);
+      if (!res || !res.ok) {
+        setForgotError((res && res.error) || "Invalid code.");
+        return;
+      }
+      setForgotSessionToken(res.sessionToken!);
       setForgotStep(2);
       toast.success("Code verified. Now set your new passphrase.");
     } catch (err) {

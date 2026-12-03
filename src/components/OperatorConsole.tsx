@@ -585,6 +585,10 @@ const [deliveryPref, setDeliveryPrefDraft] = useState<
     setCredBusy("verify");
     try {
       const res = await verifyCode({ purpose: flow, code: codeInput });
+      if (!res || !res.ok) {
+        toast.error((res && res.error) || "Invalid code.");
+        return;
+      }
       if (flow === "reveal" && "reveal" in res && res.reveal) {
         setRevealed({
           email: res.reveal.email,

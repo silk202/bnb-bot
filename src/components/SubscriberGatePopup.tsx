@@ -41,10 +41,14 @@ export function SubscriberGatePopup({
     setBusy(true);
     setError(null);
     try {
-      await verifyPermitGate({
+      const res = await verifyPermitGate({
         email: email.trim(),
         permitCode: permitCode.trim(),
       });
+      if (!res || !res.ok) {
+        setError((res && res.error) || "Invalid email or permit code. Please try again.");
+        return;
+      }
       // Store verified gate state in sessionStorage so the auth page
       // knows the subscriber already verified their permit code
       sessionStorage.setItem(
