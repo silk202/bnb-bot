@@ -1,4 +1,3 @@
-import { userSafeBackendError } from "@/lib/backend-outage";
 /**
  * SOL Multi-Signal Monitor — the Solana twin of the BNB MultiSignalMonitor.
  *
@@ -99,7 +98,7 @@ export default function SolMultiSignalMonitor({
       }
       firstLoadRef.current = false;
     } catch (e) {
-      setError(userSafeBackendError(e, "Solana sweep unreachable"));
+      setError(e instanceof Error ? e.message : "Solana sweep unreachable");
     } finally {
       setLoading(false);
     }

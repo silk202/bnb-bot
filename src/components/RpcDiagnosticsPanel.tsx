@@ -1,4 +1,3 @@
-import { userSafeBackendError } from "@/lib/backend-outage";
 /**
  * RPC diagnostics panel — read-only.
  *
@@ -31,7 +30,7 @@ export function RpcDiagnosticsPanel() {
       );
       setRows(results.filter((row): row is NetworkDiagnostics => Boolean(row)));
     } catch (e) {
-      setError(userSafeBackendError(e, "Diagnostics failed"));
+      setError(e instanceof Error ? e.message : "Diagnostics failed");
     } finally {
       setBusy(false);
     }

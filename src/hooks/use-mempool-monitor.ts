@@ -1,4 +1,3 @@
-import { userSafeBackendError } from "@/lib/backend-outage";
 /**
  * useMempoolMonitor — watches pending transactions via the existing BSC RPC
  * to detect DEX swaps before they confirm on-chain. This gives the scanner
@@ -218,7 +217,7 @@ export function useMempoolMonitor(options: UseMempoolMonitorOptions = {}) {
       setLastPoll(Date.now());
       setError(null);
     } catch (e) {
-      setError(userSafeBackendError(e, "Mempool poll failed"));
+      setError(e instanceof Error ? e.message : "Mempool poll failed");
     } finally {
       inflightRef.current = false;
     }

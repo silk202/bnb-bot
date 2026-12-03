@@ -1,4 +1,3 @@
-import { userSafeBackendError } from "@/lib/backend-outage";
 /**
  * SOL live route feed — the Flasher's LIVE ROUTE FEED for Solana.
  *
@@ -148,7 +147,7 @@ export function useSolLiveFeed(options: UseSolLiveFeedOptions = {}): SolLiveFeed
       // never touches the BNB loop's state (bots stay independent).
       void bumpScan({ count: built.length, chain: "sol" }).catch(() => undefined);
     } catch (e) {
-      setError(userSafeBackendError(e, "Solana market feed unreachable"));
+      setError(e instanceof Error ? e.message : "Solana market feed unreachable");
     } finally {
       inflightRef.current = false;
       setLoading(false);
