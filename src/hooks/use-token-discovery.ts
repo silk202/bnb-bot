@@ -1,3 +1,4 @@
+import { userSafeBackendError } from "@/lib/backend-outage";
 /**
  * useTokenDiscovery — polls the multi-source token discovery pipeline
  * and returns ranked, filtered token candidates from 10+ real APIs.
@@ -105,7 +106,7 @@ export function useTokenDiscovery(
       // Failed run — stretch the gate to the failure cooldown so a dead
       // upstream can't burn action compute on every 120 s tick.
       coolDownPoll("feed:discovery", DISCOVERY_FAILURE_COOLDOWN_MS);
-      setError(e instanceof Error ? e.message : "Token discovery failed");
+      setError(userSafeBackendError(e, "Token discovery failed"));
     } finally {
       inflightRef.current = false;
       setLoading(false);

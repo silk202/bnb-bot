@@ -1,3 +1,4 @@
+import { userSafeBackendError } from "@/lib/backend-outage";
 /**
  * SOL Wallets — connect a Solana wallet for the SOL FlashBolt terminal.
  *
@@ -205,7 +206,7 @@ export default function SolWallets() {
       });
     } catch (e) {
       toast.error("Connection rejected", {
-        description: e instanceof Error ? e.message : "The wallet request was denied.",
+        description: userSafeBackendError(e, "The wallet request was denied."),
       });
     } finally {
       setBusy(null);
@@ -359,7 +360,7 @@ export default function SolWallets() {
       setImportOpenFor(null);
     } catch (e) {
       toast.error("Import failed", {
-        description: e instanceof SolImportError || e instanceof Error ? e.message : "The import was refused — nothing was stored.",
+        description: userSafeBackendError(e, "The import was refused — nothing was stored."),
       });
     } finally {
       setImportBusy(false);

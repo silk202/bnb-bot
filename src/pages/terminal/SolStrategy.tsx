@@ -111,7 +111,7 @@ export default function SolStrategy() {
       } catch (e) {
         if (cancelled) return;
         setObservedGenesis(null);
-        setPinError(e instanceof Error ? e.message : "RPC read failed");
+        setPinError(userSafeBackendError(e, "RPC read failed"));
       } finally {
         if (!cancelled) setPinLoading(false);
       }

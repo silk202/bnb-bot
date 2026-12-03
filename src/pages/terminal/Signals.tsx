@@ -1,3 +1,4 @@
+import { userSafeBackendError } from "@/lib/backend-outage";
 import { SignalExplainer } from "@/components/SignalExplainer";
 import { useLocation } from "react-router";
 import { TerminalContextStrip } from "@/components/TerminalContextStrip";
@@ -125,7 +126,7 @@ export default function Signals() {
       );
     } catch (error) {
       toast.error("Could not send signal", {
-        description: error instanceof Error ? error.message : "Unknown error",
+        description: userSafeBackendError(error, "Unknown error"),
       });
     } finally {
       setSending(false);

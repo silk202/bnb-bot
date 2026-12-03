@@ -1,3 +1,4 @@
+import { userSafeBackendError } from "@/lib/backend-outage";
 // FlashBolt Trade — Markets page.
 //
 // Hot / Gainers / Losers tabs over the live price map (identical pattern to
@@ -51,7 +52,7 @@ export default function TradeMarkets() {
       const res = await toggleFav({ pair });
       toast.success(res.favorited ? `${pair} added to favorites` : `${pair} removed from favorites`);
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Could not update favorites");
+      toast.error(userSafeBackendError(err, "Could not update favorites"));
     }
   };
 

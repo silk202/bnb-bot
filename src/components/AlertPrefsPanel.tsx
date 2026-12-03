@@ -1,3 +1,4 @@
+import { userSafeBackendError } from "@/lib/backend-outage";
 import { api } from "@/convex/_generated/api";
 import { Switch } from "@/components/ui/switch";
 import { useMutation, useQuery } from "convex/react";
@@ -67,7 +68,7 @@ export function AlertPrefsPanel({ className }: { className?: string }) {
       await updatePrefs({ [key]: value });
       toast.success(`${value ? "Enabled" : "Paused"} ${PREFS.find((p) => p.key === key)?.label.toLowerCase()}`);
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Update failed.");
+      toast.error(userSafeBackendError(error, "Update failed."));
     } finally {
       setBusyKey(null);
     }

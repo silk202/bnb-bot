@@ -1,3 +1,4 @@
+import { userSafeBackendError } from "@/lib/backend-outage";
 // FlashBolt Trade — Trade page (Instant Swap + Order Book).
 //
 // Instant Swap executes atomically against the live cached rate with a
@@ -173,7 +174,7 @@ function InstantSwap({ pair }: { pair: string }) {
       toast.success(`Received ${fmtTradeAmount(res.received)} ${to} (rate ${fmtTradeAmount(res.rate, 4)})`);
       setAmount("");
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Swap failed");
+      toast.error(userSafeBackendError(err, "Swap failed"));
     } finally {
       setBusy(false);
     }
@@ -365,7 +366,7 @@ function OrderBook({ pair }: { pair: string }) {
       toast.success(`${side === "buy" ? "Buy" : "Sell"} order placed — funds locked until it fills`);
       setAmount("");
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Could not place order");
+      toast.error(userSafeBackendError(err, "Could not place order"));
     } finally {
       setBusy(false);
     }
@@ -376,7 +377,7 @@ function OrderBook({ pair }: { pair: string }) {
       await cancelOrder({ orderId: id });
       toast.success("Order canceled — funds released");
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Could not cancel");
+      toast.error(userSafeBackendError(err, "Could not cancel"));
     }
   };
 

@@ -1,3 +1,4 @@
+import { userSafeBackendError } from "@/lib/backend-outage";
 /**
  * use-sol-positions — the live position manager behind the SOL sniper's
  * auto-exit (profit target / trailing stop / partial sells).
@@ -259,7 +260,7 @@ export function useSolPositions(opts: {
             roiPctAtDecision: decision.currentRoiPct,
           });
         } catch (e) {
-          o.onExitError?.(pos, e instanceof Error ? e.message : "evaluation failed");
+          o.onExitError?.(pos, userSafeBackendError(e, "evaluation failed"));
         }
       }
     } finally {

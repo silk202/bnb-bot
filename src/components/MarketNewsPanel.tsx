@@ -1,3 +1,4 @@
+import { userSafeBackendError } from "@/lib/backend-outage";
 import { useAction } from "convex/react";
 import { Newspaper, RefreshCw } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -68,7 +69,7 @@ export function MarketNewsPanel() {
       const result = await loadNews();
       setData({ items: result.items, fetchedAt: result.fetchedAt });
     } catch (e) {
-      setError(e instanceof Error ? e.message : "News feed unreachable");
+      setError(userSafeBackendError(e, "News feed unreachable"));
     } finally {
       setLoading(false);
     }

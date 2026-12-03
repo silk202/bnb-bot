@@ -1,3 +1,4 @@
+import { userSafeBackendError } from "@/lib/backend-outage";
 // FlashBolt Trade — Wallet page (balances + Transactions).
 //
 // The Transactions view mirrors the reference design: Cash / Crypto /
@@ -104,7 +105,7 @@ export default function TradeWallet() {
       setAmount("");
       setTransferOpen(false);
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Transfer failed");
+      toast.error(userSafeBackendError(err, "Transfer failed"));
     } finally {
       setBusy(false);
     }

@@ -1,3 +1,4 @@
+import { userSafeBackendError } from "@/lib/backend-outage";
 /**
  * useAutoSell — monitors active sniped positions with LIVE prices and
  * auto-sells through the real PancakeSwap router when the profit margin is
@@ -207,7 +208,7 @@ export function useAutoSell(options: UseAutoSellOptions = {}) {
           privateSubmit,
         });
       } catch (e) {
-        result = { simulationPassed: false, simulationError: e instanceof Error ? e.message : "Sell failed" };
+        result = { simulationPassed: false, simulationError: userSafeBackendError(e, "Sell failed") };
       }
 
       if (!result.simulationPassed) {

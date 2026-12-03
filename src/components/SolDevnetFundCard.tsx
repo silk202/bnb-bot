@@ -1,3 +1,4 @@
+import { userSafeBackendError } from "@/lib/backend-outage";
 /**
  * Devnet funding card — the honest path to test SOL on the SOL terminal.
  *
@@ -60,7 +61,7 @@ export function SolDevnetFundCard({
       setLamports(await fetchSolBalanceLamports(rpcUrl, owner));
     } catch (err) {
       setLamports(null);
-      setError(err instanceof Error ? err.message : "RPC read failed");
+      setError(userSafeBackendError(err, "RPC read failed"));
     } finally {
       setLoading(false);
     }

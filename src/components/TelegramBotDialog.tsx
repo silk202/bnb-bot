@@ -1,3 +1,4 @@
+import { userSafeBackendError } from "@/lib/backend-outage";
 // FlashBolt Telegram Bot — operator pairing dialog.
 //
 // SEAMLESS BY DESIGN: opening this dialog AUTO-CONNECTS the bot (webhook
@@ -211,7 +212,7 @@ export function TelegramBotDialog({
         setConn({
           phase: "error",
           botUsername: null,
-          error: err instanceof Error ? err.message : "Auto-connect failed",
+          error: userSafeBackendError(err, "Auto-connect failed"),
         });
       });
   }, [open, status, autoConnect]);
@@ -251,7 +252,7 @@ export function TelegramBotDialog({
       setNow(Date.now());
       toast.success("Fresh pairing code — valid for 15 minutes");
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Could not rotate code");
+      toast.error(userSafeBackendError(err, "Could not rotate code"));
     } finally {
       setBusy(false);
     }
@@ -283,7 +284,7 @@ export function TelegramBotDialog({
         setConn({
           phase: "error",
           botUsername: null,
-          error: err instanceof Error ? err.message : "Auto-connect failed",
+          error: userSafeBackendError(err, "Auto-connect failed"),
         });
       });
   };
@@ -312,7 +313,7 @@ export function TelegramBotDialog({
           toast.error(res.error ?? "Telegram rejected this token");
         }
       })
-      .catch((err) => toast.error(err instanceof Error ? err.message : "Could not save the token"))
+      .catch((err) => toast.error(userSafeBackendError(err, "Could not save the token")))
       .finally(() => setTokenBusy(false));
   };
 
@@ -324,7 +325,7 @@ export function TelegramBotDialog({
         setTokenInput("");
         toast.success("App token removed — the deployment env token takes over (if set)");
       })
-      .catch((err) => toast.error(err instanceof Error ? err.message : "Could not remove the token"))
+      .catch((err) => toast.error(userSafeBackendError(err, "Could not remove the token")))
       .finally(() => setTokenBusy(false));
   };
 
@@ -716,7 +717,7 @@ export function TelegramBotDialog({
                             setStartState(true);
                             toast.success(`${eng.label} started — its engine runs on the server heartbeat`);
                           })
-                          .catch((err) => toast.error(err instanceof Error ? err.message : "Could not start"))
+                          .catch((err) => toast.error(userSafeBackendError(err, "Could not start")))
                           .finally(() => setStartBusy(false));
                       }}
                     >
@@ -735,7 +736,7 @@ export function TelegramBotDialog({
                             setStartState(false);
                             toast.success(`${eng.label} stopped — the other bot is unaffected`);
                           })
-                          .catch((err) => toast.error(err instanceof Error ? err.message : "Could not stop"))
+                          .catch((err) => toast.error(userSafeBackendError(err, "Could not stop")))
                           .finally(() => setStartBusy(false));
                       }}
                     >
@@ -776,7 +777,7 @@ export function TelegramBotDialog({
               onCheckedChange={(checked) => {
                 setAutoPair({ enabled: checked, deviceToken: getDeviceToken() ?? undefined })
                   .then(() => toast.success(checked ? "Auto-pair on /start enabled" : "Strict code pairing restored"))
-                  .catch((err) => toast.error(err instanceof Error ? err.message : "Could not update"));
+                  .catch((err) => toast.error(userSafeBackendError(err, "Could not update")));
               }}
               aria-label="Toggle /start auto-pair"
             />
@@ -832,7 +833,7 @@ export function TelegramBotDialog({
                         : "Auto-purge off — new messages will stay",
                     )
                   )
-                  .catch((err) => toast.error(err instanceof Error ? err.message : "Could not update"));
+                  .catch((err) => toast.error(userSafeBackendError(err, "Could not update")));
               }}
               aria-label="Toggle auto-purge of bot messages"
             />
@@ -862,7 +863,7 @@ export function TelegramBotDialog({
                         : "Channel purge off — channel posts stay",
                     )
                   )
-                  .catch((err) => toast.error(err instanceof Error ? err.message : "Could not update"));
+                  .catch((err) => toast.error(userSafeBackendError(err, "Could not update")));
               }}
               aria-label="Toggle purge of channel posts"
             />
@@ -888,7 +889,7 @@ export function TelegramBotDialog({
                       else toast.error(res.error ?? "Could not send the SIM alert");
                     })
                     .catch((err) =>
-                      toast.error(err instanceof Error ? err.message : "SIM alert failed"),
+                      toast.error(userSafeBackendError(err, "SIM alert failed")),
                     )
                     .finally(() => setTestBusy(false));
                 }}

@@ -1,3 +1,4 @@
+import { userSafeBackendError } from "@/lib/backend-outage";
 /**
  * SOL Telecopier bot panel — Telegram signal copier under the SOL FlashBolt
  * terminal. Uses the SAME shared sources and backend pipeline as the BNB
@@ -105,7 +106,7 @@ export default function SolTelecopierBotPanel({
         // unhandled rejections. The 30s loop retries after the outage
         // cooldown, not at full rate.
         coolDownPoll(COPIER_POLL_KEY, COPIER_FAILURE_COOLDOWN_MS);
-        console.warn("SOL Telecopier: poll failed, retrying next cycle:", err instanceof Error ? err.message : err);
+        console.warn("SOL Telecopier: poll failed, retrying next cycle:", userSafeBackendError(err, "Unknown error"));
         if (!silent) {
           toast.error("SOL Telecopier poll failed — the next cycle retries automatically.");
         }
@@ -172,7 +173,7 @@ export default function SolTelecopierBotPanel({
       setLastRun(res);
       setManualUrl("");
     } catch (err) {
-      console.warn("SOL Telecopier: manual paste failed:", err instanceof Error ? err.message : err);
+      console.warn("SOL Telecopier: manual paste failed:", userSafeBackendError(err, "Unknown error"));
       toast.error("Couldn't ingest that paste — check the URL and try again.");
     } finally {
       setBusy(false);

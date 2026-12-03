@@ -1,3 +1,4 @@
+import { userSafeBackendError } from "@/lib/backend-outage";
 import { api } from "@/convex/_generated/api";
 import { Switch } from "@/components/ui/switch";
 import { useMutation, useQuery } from "convex/react";
@@ -55,7 +56,7 @@ export function TradeNotificationPanel({
       }
       toast.success(value ? "Trade sounds enabled" : "Trade sounds muted");
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Update failed.");
+      toast.error(userSafeBackendError(error, "Update failed."));
     } finally {
       setBusy(null);
     }
@@ -94,7 +95,7 @@ export function TradeNotificationPanel({
         value ? "Push notifications enabled" : "Push notifications disabled",
       );
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Update failed.");
+      toast.error(userSafeBackendError(error, "Update failed."));
     } finally {
       setBusy(null);
     }

@@ -1,3 +1,4 @@
+import { userSafeBackendError } from "@/lib/backend-outage";
 import { api } from "@/convex/_generated/api";
 import { DailyTargetBadge } from "@/pages/terminal/Sniper";
 import { TerminalContextStrip } from "@/components/TerminalContextStrip";
@@ -1046,9 +1047,7 @@ export default function Scanner() {
       } else {
         toast.error("Live execution failed", {
           description:
-            error instanceof Error
-              ? error.message
-              : "Check the wallet and contract setup, then retry.",
+            userSafeBackendError(error, "Check the wallet and contract setup, then retry."),
         });
       }
     } finally {
@@ -1534,7 +1533,7 @@ export default function Scanner() {
         addScannerEvent("error", `Auto-arb error: ${route.symbol}`, { symbol: route.symbol });
         playAlert();
         toast.error(`Auto-arb failed: ${route.symbol}`, {
-          description: error instanceof Error ? error.message : "Execution reverted. Zero gas fee on revert.",
+          description: userSafeBackendError(error, "Execution reverted. Zero gas fee on revert."),
         });
       }
     } finally {

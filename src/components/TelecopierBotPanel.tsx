@@ -1,3 +1,4 @@
+import { userSafeBackendError } from "@/lib/backend-outage";
 /**
  * Telecopier bot panel — Telegram signal copier under the Flasher terminal.
  *
@@ -106,7 +107,7 @@ export default function TelecopierBotPanel({
         // unhandled rejections. The 30s loop retries after the outage
         // cooldown, not at full rate.
         coolDownPoll(COPIER_POLL_KEY, COPIER_FAILURE_COOLDOWN_MS);
-        console.warn("Telecopier: poll failed, retrying next cycle:", err instanceof Error ? err.message : err);
+        console.warn("Telecopier: poll failed, retrying next cycle:", userSafeBackendError(err, "Unknown error"));
         if (!silent) {
           toast.error("Telecopier poll failed — the next cycle retries automatically.");
         }
@@ -167,7 +168,7 @@ export default function TelecopierBotPanel({
       setLastRun(res);
       setManualUrl("");
     } catch (err) {
-      console.warn("Telecopier: manual paste failed:", err instanceof Error ? err.message : err);
+      console.warn("Telecopier: manual paste failed:", userSafeBackendError(err, "Unknown error"));
       toast.error("Couldn't ingest that paste — check the URL and try again.");
     } finally {
       setBusy(false);

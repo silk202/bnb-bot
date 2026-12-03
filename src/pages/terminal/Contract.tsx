@@ -1,3 +1,4 @@
+import { userSafeBackendError } from "@/lib/backend-outage";
 import { api } from "@/convex/_generated/api";
 import {
   armStatus,
@@ -577,9 +578,7 @@ export default function Contract() {
       } else {
         toast.error("Deployment failed", {
           description:
-            error instanceof Error
-              ? error.message
-              : "Check the wallet and balance, then retry.",
+            userSafeBackendError(error, "Check the wallet and balance, then retry."),
         });
       }
     } finally {
@@ -606,7 +605,7 @@ export default function Contract() {
       setVerifyResult({
         ok: false,
         message:
-          error instanceof Error ? error.message : "Verification request failed.",
+          userSafeBackendError(error, "Verification request failed."),
       });
     } finally {
       setVerifyStage(null);
@@ -644,7 +643,7 @@ export default function Contract() {
       });
     } catch (error) {
       toast.error("Network verification failed", {
-        description: error instanceof Error ? error.message : "Unknown error — staying on the current network.",
+        description: userSafeBackendError(error, "Unknown error — staying on the current network."),
       });
       return;
     }

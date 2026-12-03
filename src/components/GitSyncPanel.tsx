@@ -1,3 +1,4 @@
+import { userSafeBackendError } from "@/lib/backend-outage";
 // FlashBolt — operator Git sync panel (shared by /terminal/settings and
 // /sol-terminal/settings).
 //
@@ -137,7 +138,7 @@ export function GitSyncPanel() {
         toast.error(res.error ?? "Could not save the sync config");
       }
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Could not save the sync config");
+      toast.error(userSafeBackendError(err, "Could not save the sync config"));
     } finally {
       setSaving(false);
     }
@@ -162,7 +163,7 @@ export function GitSyncPanel() {
         if (!p.ok) toast.warning(`${p.name}: ${p.note}`);
       }
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Sync failed");
+      toast.error(userSafeBackendError(err, "Sync failed"));
     } finally {
       setSyncing(false);
     }
@@ -180,7 +181,7 @@ export function GitSyncPanel() {
       setHooks({});
       toast.success("Sync config cleared");
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Could not clear the config");
+      toast.error(userSafeBackendError(err, "Could not clear the config"));
     } finally {
       setClearing(false);
     }

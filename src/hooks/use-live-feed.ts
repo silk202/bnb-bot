@@ -1,3 +1,4 @@
+import { userSafeBackendError } from "@/lib/backend-outage";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useAction } from "convex/react";
 import { api } from "@/convex/_generated/api";
@@ -149,7 +150,7 @@ export function useLiveFeed(options: UseLiveFeedOptions = {}): LiveFeed {
       if (network !== "testnet") {
         releasePoll(`feed:market:${chainKey}`);
       }
-      setError(e instanceof Error ? e.message : "Market feed unreachable");
+      setError(userSafeBackendError(e, "Market feed unreachable"));
     } finally {
       inflightRef.current = false;
       setLoading(false);

@@ -1,3 +1,4 @@
+import { userSafeBackendError } from "@/lib/backend-outage";
 // Live market feed for the FlashBolt Trade terminal.
 //
 // The backend `trade.getMarket` action refreshes the CoinGecko + FX cache
@@ -27,7 +28,7 @@ export function useTradeMarket() {
       setError(null);
       setStale(false);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Market feed unavailable");
+      setError(userSafeBackendError(err, "Market feed unavailable"));
       setStale(true);
     } finally {
       inflight.current = false;

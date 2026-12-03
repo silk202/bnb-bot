@@ -1,3 +1,4 @@
+import { userSafeBackendError } from "@/lib/backend-outage";
 /**
  * SOL Flasher — the bot control page for the Solana terminal.
  *
@@ -136,7 +137,7 @@ export default function SolBot() {
       }
     } catch (err) {
       toast.error("Purge failed", {
-        description: err instanceof Error ? err.message : "Convex rejected the cleanup — try again.",
+        description: userSafeBackendError(err, "Convex rejected the cleanup — try again."),
       });
     } finally {
       setPurging(false);

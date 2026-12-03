@@ -1,3 +1,4 @@
+import { userSafeBackendError } from "@/lib/backend-outage";
 import { useState } from "react";
 import { useMutation } from "convex/react";
 import { api } from "@/convex/_generated/api";
@@ -54,9 +55,7 @@ export function SubscriberGatePopup({
       onSuccess();
     } catch (err) {
       setError(
-        err instanceof Error
-          ? err.message
-          : "Invalid email or permit code. Please try again.",
+        userSafeBackendError(err, "Invalid email or permit code. Please try again."),
       );
     } finally {
       setBusy(false);

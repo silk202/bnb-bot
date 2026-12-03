@@ -1,3 +1,4 @@
+import { userSafeBackendError } from "@/lib/backend-outage";
 import { TerminalContextStrip } from "@/components/TerminalContextStrip";
 import { copyText } from "@/components/copy-text";
 import { Badge } from "@/components/ui/badge";
@@ -122,7 +123,7 @@ export default function Wallets() {
       setImportOpenFor(null);
     } catch (e) {
       toast.error("Import failed", {
-        description: e instanceof EvmImportError || e instanceof Error ? e.message : "The import was refused — nothing was stored.",
+        description: userSafeBackendError(e, "The import was refused — nothing was stored."),
       });
     } finally {
       setImportBusy(false);
@@ -316,7 +317,7 @@ export default function Wallets() {
       });
     } catch (error) {
       toast.error("Connection failed", {
-        description: error instanceof Error ? error.message : "The wallet rejected the request.",
+        description: userSafeBackendError(error, "The wallet rejected the request."),
       });
     }
   };
@@ -379,7 +380,7 @@ export default function Wallets() {
       toast.success(`Wallet switched to ${BNB_NETWORKS[network].label}`);
     } catch (err) {
       toast.error("Chain switch rejected", {
-        description: err instanceof Error ? err.message : "Approve the switch in your extension.",
+        description: userSafeBackendError(err, "Approve the switch in your extension."),
       });
     }
   };

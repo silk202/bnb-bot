@@ -1,3 +1,4 @@
+import { userSafeBackendError } from "@/lib/backend-outage";
 // FlashBolt Trade — Home page (operator-only exchange terminal).
 //
 // Portfolio balance across ALL crypto assets + cash currencies valued at
@@ -403,7 +404,7 @@ function DepositModal({
       toast.success(`Deposited ${fmtTradeAmount(Number(amount))} ${asset} to your ledger`);
       close();
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Deposit failed");
+      toast.error(userSafeBackendError(err, "Deposit failed"));
     } finally {
       setBusy(false);
     }
@@ -417,7 +418,7 @@ function DepositModal({
       setKoraStarted(res);
       toast.success("Checkout created — complete the transfer in the Korapay window");
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Could not start the Kora checkout");
+      toast.error(userSafeBackendError(err, "Could not start the Kora checkout"));
     } finally {
       setBusy(false);
     }
@@ -443,7 +444,7 @@ function DepositModal({
       toast.success(`Deposit claim ${res.ref} filed — the operator verifies it against the bank statement`);
       close();
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Could not file deposit claim");
+      toast.error(userSafeBackendError(err, "Could not file deposit claim"));
     } finally {
       setBusy(false);
     }
@@ -470,7 +471,7 @@ function DepositModal({
       await deriveAddr({ asset });
       toast.success(`Derived a fresh watch-only ${asset} address for this account`);
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Derivation failed");
+      toast.error(userSafeBackendError(err, "Derivation failed"));
     } finally {
       setBusy(false);
     }
@@ -495,7 +496,7 @@ function DepositModal({
       setBindingMsg("");
       setBindAddress("");
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Binding failed");
+      toast.error(userSafeBackendError(err, "Binding failed"));
     } finally {
       setBusy(false);
     }
@@ -509,7 +510,7 @@ function DepositModal({
       toast.success("Transaction submitted — the server verifies it against the chain and credits your ledger");
       setTxid("");
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Could not submit transaction");
+      toast.error(userSafeBackendError(err, "Could not submit transaction"));
     } finally {
       setBusy(false);
     }
@@ -525,7 +526,7 @@ function DepositModal({
       setConnected({ wallet: id, addr });
       toast.success(`${id} connected — your address is filled below`);
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Could not connect wallet");
+      toast.error(userSafeBackendError(err, "Could not connect wallet"));
     }
   };
 
@@ -985,7 +986,7 @@ function DepositModal({
                           else if (r.status === "failed") toast.error("Kora reported this deposit failed.");
                           else toast.info("Still pending — Kora hasn't received the transfer yet.");
                         })
-                        .catch((e) => toast.error(e instanceof Error ? e.message : "Sync failed"))
+                        .catch((e) => toast.error(userSafeBackendError(e, "Sync failed")))
                         .finally(() => setKoraSyncingRef(null));
                     }}
                   >
@@ -1234,7 +1235,7 @@ function WithdrawModal({ open, onClose }: { open: boolean; onClose: () => void }
       );
       close();
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Withdrawal failed");
+      toast.error(userSafeBackendError(err, "Withdrawal failed"));
     } finally {
       setBusy(false);
     }
@@ -1265,7 +1266,7 @@ function WithdrawModal({ open, onClose }: { open: boolean; onClose: () => void }
       setConnectedFrom(id);
       toast.success(`${id} connected — destination filled`);
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Could not connect wallet");
+      toast.error(userSafeBackendError(err, "Could not connect wallet"));
     }
   };
 
@@ -1420,7 +1421,7 @@ function InternalTransferModal({
       setNote("");
       onClose();
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Transfer failed");
+      toast.error(userSafeBackendError(err, "Transfer failed"));
     } finally {
       setBusy(false);
     }

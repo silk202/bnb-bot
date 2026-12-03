@@ -4,6 +4,7 @@ import {
   isBackendPausedError,
   markBackendOutage,
   probeBackendRecovered,
+  userSafeBackendError,
 } from "@/lib/backend-outage";
 import { Loader2, RefreshCw, ZapOff } from "lucide-react";
 import { Component, useEffect, useState, type ReactNode } from "react";
@@ -35,7 +36,7 @@ export class BackendPausedBoundary extends Component<
   componentDidCatch(err: unknown) {
     console.warn(
       "[FlashBolt] Backend paused — degraded standby state rendered:",
-      err instanceof Error ? err.message : err,
+      userSafeBackendError(err, "Unknown error"),
     );
   }
 

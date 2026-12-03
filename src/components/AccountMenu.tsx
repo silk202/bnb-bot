@@ -1,3 +1,4 @@
+import { userSafeBackendError } from "@/lib/backend-outage";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -302,7 +303,7 @@ export function AccountMenu() {
     } catch (err) {
       // Honest, quiet fallback: a toast — never a popup window, never a modal.
       setMenuOpen(false);
-      toast.error(err instanceof Error ? err.message : "Could not open Telegram — try again.");
+      toast.error(userSafeBackendError(err, "Could not open Telegram — try again."));
     } finally {
       setBotBusy(false);
     }

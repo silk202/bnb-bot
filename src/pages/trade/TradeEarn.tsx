@@ -1,3 +1,4 @@
+import { userSafeBackendError } from "@/lib/backend-outage";
 // FlashBolt Trade — Earn page.
 //
 // Flexible Earn (4.5% APY, withdraw interest anytime) and Fixed Earn
@@ -67,7 +68,7 @@ export default function TradeEarn() {
       await fn();
       toast.success(ok);
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Action failed");
+      toast.error(userSafeBackendError(err, "Action failed"));
     }
   };
 
@@ -247,7 +248,7 @@ function SubscribeDialog({
       setAmount("");
       onClose();
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Could not create plan");
+      toast.error(userSafeBackendError(err, "Could not create plan"));
     } finally {
       setBusy(false);
     }

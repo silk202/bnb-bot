@@ -1,3 +1,4 @@
+import { userSafeBackendError } from "@/lib/backend-outage";
 import MultiSignalMonitor from "@/components/MultiSignalMonitor";
 import CopierBotPanel from "@/components/CopierBotPanel";
 import { ScannerOverlayPanel } from "@/components/ScannerOverlayPanel";
@@ -368,7 +369,7 @@ export default function Sniper() {
         description: `${account.address.slice(0, 10)}\u2026${account.address.slice(-6)} — 12-word BIP39 mnemonic created.`,
       });
     } catch (err) {
-      addLog(`Hot wallet generation failed: ${err instanceof Error ? err.message : "unknown"}`);
+      addLog(`Hot wallet generation failed: ${userSafeBackendError(err, "unknown")}`);
       toast.error("Wallet generation failed");
     }
   }, [addLog]);
@@ -412,7 +413,7 @@ export default function Sniper() {
           });
         }
       } catch (err) {
-        const msg = err instanceof EvmImportError ? err.message : err instanceof Error ? err.message : "import failed";
+        const msg = userSafeBackendError(err, "import failed");
         addLog(`Import failed: ${msg}`);
         toast.error("Import failed", { description: msg });
       } finally {
@@ -544,7 +545,7 @@ export default function Sniper() {
       setTrendingFailedSources(Math.min(failed, ALL_SOURCES.length));
       addLog(`📡 /trending: ${ranked.length} live opportunities across ${new Set(signals.map((s) => s.sourceId)).size} sources (${network})`);
     } catch (e) {
-      addLog(`❌ /trending fetch failed: ${e instanceof Error ? e.message : "network error"}`);
+      addLog(`❌ /trending fetch failed: ${userSafeBackendError(e, "network error")}`);
       toast.error("Trending fetch failed", { description: "All discovery sources unreachable — check the connection." });
     } finally {
       setTrendingBusy(false);
@@ -663,7 +664,7 @@ export default function Sniper() {
                 detected.push({
                   kind: "unverified-contract",
                   severity: "medium",
-                  detail: `Approval history unavailable (${e instanceof Error ? e.message : "unknown"}) — spenders beyond the trusted set are unverified.`,
+                  detail: `Approval history unavailable (${userSafeBackendError(e, "unknown")}) — spenders beyond the trusted set are unverified.`,
                 });
               }
               try {
@@ -713,7 +714,7 @@ export default function Sniper() {
                 detected.push({
                   kind: "unverified-contract",
                   severity: "medium",
-                  detail: `Approval scan unavailable (${e instanceof Error ? e.message : "unknown"}) — approvals unverified.`,
+                  detail: `Approval scan unavailable (${userSafeBackendError(e, "unknown")}) — approvals unverified.`,
                 });
               }
               const signerBalance = await nativeBalance(payoutEnv.rpcUrl, payoutSigner.address);
@@ -781,7 +782,7 @@ export default function Sniper() {
                     dexes: verdict.blocking[0]?.detail.slice(0, 160),
                   });
                 } catch (e) {
-                  addLog(`Could not persist blocked payout: ${e instanceof Error ? e.message : "unknown"}`);
+                  addLog(`Could not persist blocked payout: ${userSafeBackendError(e, "unknown")}`);
                 }
                 // And a real row: level, kinds, wallet, destination and reason are
                 // separate fields, so blocks are queryable rather than greppable.
@@ -800,7 +801,7 @@ export default function Sniper() {
                     network,
                   });
                 } catch (e) {
-                  addLog(`Could not persist block row: ${e instanceof Error ? e.message : "unknown"}`);
+                  addLog(`Could not persist block row: ${userSafeBackendError(e, "unknown")}`);
                 }
                 return;
               }
@@ -862,7 +863,7 @@ export default function Sniper() {
                     network,
                   });
                 } catch (e) {
-                  addLog(`Could not persist gate refusal: ${e instanceof Error ? e.message : "unknown"}`);
+                  addLog(`Could not persist gate refusal: ${userSafeBackendError(e, "unknown")}`);
                 }
                 return;
               }
@@ -938,7 +939,7 @@ export default function Sniper() {
                 addLog(`Payout: ${payoutNative.toFixed(4)} ${payoutEnv.nativeSymbol} → ${to.slice(0, 10)}… (${txHash.slice(0, 10)}…${payoutRelay ? ` · via ${payoutRelay.replace(/^https:\/\//, "")}` : " · public RPC"})`);
                 toast.success("Payout sent", { description: `${payoutNative.toFixed(4)} ${payoutEnv.nativeSymbol} → ${to.slice(0, 10)}…` });
               } catch (e) {
-                addLog(`Payout failed: ${e instanceof Error ? e.message : "unknown"}`);
+                addLog(`Payout failed: ${userSafeBackendError(e, "unknown")}`);
               }
             })();
           }
@@ -1073,7 +1074,7 @@ export default function Sniper() {
                 network,
               });
             } catch (e) {
-              addLog(`Could not record blocked execution: ${e instanceof Error ? e.message : "unknown"}`);
+              addLog(`Could not record blocked execution: ${userSafeBackendError(e, "unknown")}`);
             }
             return;
           }
@@ -1575,7 +1576,7 @@ export default function Sniper() {
                           })
                           .catch((e: unknown) => {
                             toast.error("Approval refused", {
-                              description: e instanceof Error ? e.message : "Operator access required.",
+                              description: userSafeBackendError(e, "Operator access required."),
                             });
                           });
                       }}
@@ -1888,7 +1889,7 @@ export default function Sniper() {
                     privateSubmit: { enabled: state?.privateSubmit ?? true, network },
                   }).catch((e: unknown) => ({
                     simulationPassed: false,
-                    simulationError: e instanceof Error ? e.message : "failed",
+                    simulationError: userSafeBackendError(e, "failed"),
                     blocked: undefined,
                   }));
                   if (res.simulationPassed) {
@@ -2627,9 +2628,9 @@ case "help":
                     setWithdrawAmount("");
                   })
                   .catch((e: unknown) => {
-                    addLog(`❌ Withdraw blocked — zero gas spent: ${e instanceof Error ? e.message : "failed"}`);
+                    addLog(`❌ Withdraw blocked — zero gas spent: ${userSafeBackendError(e, "failed")}`);
                     toast.error("Withdrawal blocked — zero gas spent", {
-                      description: e instanceof Error ? e.message : "Simulation failed.",
+                      description: userSafeBackendError(e, "Simulation failed."),
                     });
                   });
               }}>

@@ -1,3 +1,4 @@
+import { userSafeBackendError } from "@/lib/backend-outage";
 /**
  * Operator console for the authorization + discovery registry.
  *
@@ -139,7 +140,7 @@ export function ActivationConsole() {
       await fn();
       toast.success(ok);
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : "Action failed");
+      toast.error(userSafeBackendError(e, "Action failed"));
     } finally {
       setBusy("");
     }
@@ -445,7 +446,7 @@ export function ActivationConsole() {
                       `Backfilled ${result.stamped.length} arm stamp${result.stamped.length === 1 ? "" : "s"} — inspect before pinning`,
                     );
                   })
-                  .catch((e) => toast.error(e instanceof Error ? e.message : "Action failed"))
+                  .catch((e) => toast.error(userSafeBackendError(e, "Action failed")))
                   .finally(() => setBusy(""));
               }}
             >

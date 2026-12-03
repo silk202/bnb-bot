@@ -1,3 +1,4 @@
+import { userSafeBackendError } from "@/lib/backend-outage";
 /**
  * SOL Sniper — sniping terminal for Solana tokens on the SOL FlashBolt.
  *
@@ -419,7 +420,7 @@ export default function SolSniper() {
         });
       }
     } catch (e) {
-      const msg = e instanceof SolImportError ? e.message : e instanceof Error ? e.message : "import failed";
+      const msg = userSafeBackendError(e, "import failed");
       toast.error("Import failed", { description: msg });
       setImportResult(null);
     } finally {
@@ -470,7 +471,7 @@ export default function SolSniper() {
         coolDownPoll(COPIER_POLL_KEY, COPIER_FAILURE_COOLDOWN_MS);
         console.warn(
           "SOL Sniper: poll failed, retrying next cycle:",
-          err instanceof Error ? err.message : err,
+          userSafeBackendError(err, "Unknown error"),
         );
       } finally {
         setBusy(false);

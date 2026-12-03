@@ -239,7 +239,7 @@ export function OperatorConsole() {
       );
     } catch (error) {
       toast.error(
-        error instanceof Error ? error.message : "Could not save terminal settings.",
+        userSafeBackendError(error, "Could not save terminal settings."),
       );
     } finally {
       setSavingCfg(false);
@@ -282,7 +282,7 @@ export function OperatorConsole() {
         enabled: true,
         ok: false,
         description:
-          error instanceof Error ? error.message : "Test send failed.",
+          userSafeBackendError(error, "Test send failed."),
       });
     } finally {
       setTelegramBusy(false);
@@ -431,7 +431,7 @@ const [deliveryPref, setDeliveryPrefDraft] = useState<
       );
     } catch (error) {
       toast.error(
-        error instanceof Error ? error.message : "Could not save the delivery preference.",
+        userSafeBackendError(error, "Could not save the delivery preference."),
       );
     } finally {
       setDeliveryBusy(false);
@@ -493,7 +493,7 @@ const [deliveryPref, setDeliveryPrefDraft] = useState<
       URL.revokeObjectURL(url);
       toast.success(`Subscriber registry exported as CSV (${res.count} rows).`);
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Export failed.");
+      toast.error(userSafeBackendError(error, "Export failed."));
     } finally {
       setBusy(null);
     }
@@ -514,7 +514,7 @@ const [deliveryPref, setDeliveryPrefDraft] = useState<
       await fn();
       toast.success(okMsg);
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Action failed");
+      toast.error(userSafeBackendError(err, "Action failed"));
     } finally {
       setBusy(null);
     }
@@ -570,7 +570,7 @@ const [deliveryPref, setDeliveryPrefDraft] = useState<
           : "Code stored — the email channel is unavailable right now, try again.",
       );
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Failed to send the code.");
+      toast.error(userSafeBackendError(err, "Failed to send the code."));
     } finally {
       setCredBusy(null);
     }
@@ -599,7 +599,7 @@ const [deliveryPref, setDeliveryPrefDraft] = useState<
         toast.success("Code verified — you may now edit the credentials and press Update.");
       }
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Invalid code.");
+      toast.error(userSafeBackendError(err, "Invalid code."));
     } finally {
       setCredBusy(null);
     }
@@ -614,7 +614,7 @@ const [deliveryPref, setDeliveryPrefDraft] = useState<
       setFlow("none");
       toast.success("Operator email updated and re-encrypted in the backend.");
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Update failed.");
+      toast.error(userSafeBackendError(err, "Update failed."));
     } finally {
       setCredBusy(null);
     }
@@ -630,7 +630,7 @@ const [deliveryPref, setDeliveryPrefDraft] = useState<
       setNewPassphrase("");
       toast.success("Operator passphrase updated and re-encrypted in the backend.");
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Update failed.");
+      toast.error(userSafeBackendError(err, "Update failed."));
     } finally {
       setCredBusy(null);
     }
@@ -2125,7 +2125,7 @@ function WhatsAppSupportSection() {
           : "WhatsApp support number cleared — the message button is hidden everywhere.",
       );
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Save failed.");
+      toast.error(userSafeBackendError(error, "Save failed."));
     } finally {
       setBusy(false);
     }
@@ -2142,7 +2142,7 @@ function WhatsAppSupportSection() {
         `One-time code dispatched to the operator email — check the inbox (${purpose === "reveal" ? "visible" : "edit + save"} window).`,
       );
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Failed to send the code.");
+      toast.error(userSafeBackendError(error, "Failed to send the code."));
     } finally {
       setLinkBusy(null);
     }
@@ -2165,7 +2165,7 @@ function WhatsAppSupportSection() {
         toast.success("Code verified — you may now edit the chat link and press Save.");
       }
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Invalid code.");
+      toast.error(userSafeBackendError(error, "Invalid code."));
     } finally {
       setLinkBusy(null);
     }
@@ -2187,7 +2187,7 @@ function WhatsAppSupportSection() {
           : "WhatsApp chat link cleared from the backend.",
       );
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Save failed.");
+      toast.error(userSafeBackendError(error, "Save failed."));
     } finally {
       setLinkBusy(null);
     }
@@ -2387,7 +2387,7 @@ function OperatorEmailsSection() {
       await fn();
       toast.success(okMsg);
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Action failed.");
+      toast.error(userSafeBackendError(error, "Action failed."));
     } finally {
       setBusy(null);
     }
@@ -2405,7 +2405,7 @@ function OperatorEmailsSection() {
       );
       setNewEmail("");
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Registration failed.");
+      toast.error(userSafeBackendError(error, "Registration failed."));
     } finally {
       setBusy(null);
     }
@@ -2682,7 +2682,7 @@ function DesktopLicenses() {
       await fn();
       toast.success(okMsg);
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Action failed.");
+      toast.error(userSafeBackendError(error, "Action failed."));
     } finally {
       setBusy(null);
     }
@@ -2721,7 +2721,7 @@ function DesktopLicenses() {
       setDraft(res.password);
       toast.info("Password revealed — 10 seconds to edit. If changed it is emailed to you automatically.");
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Verification failed.");
+      toast.error(userSafeBackendError(error, "Verification failed."));
     } finally {
       setBusy(null);
     }
@@ -2742,7 +2742,7 @@ function DesktopLicenses() {
         }
       })
       .catch((error) => {
-        toast.error(error instanceof Error ? error.message : "Could not apply the change.");
+        toast.error(userSafeBackendError(error, "Could not apply the change."));
       })
       .finally(() => {
         setChangeOs(null);
@@ -3155,7 +3155,7 @@ function TradeSettlementsSection() {
       await settle({ txId: txId as never, approve });
       toast.success(approve ? "Settled — ledger credited" : "Rejected — funds refunded");
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Settlement failed");
+      toast.error(userSafeBackendError(err, "Settlement failed"));
     }
   };
 
@@ -3342,7 +3342,7 @@ function TradeCashAccountsSection() {
       toast.success(`${currency} receiving account published — users see it instantly`);
       setDetails("");
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Could not publish account");
+      toast.error(userSafeBackendError(err, "Could not publish account"));
     } finally {
       setBusy(false);
     }
@@ -3353,7 +3353,7 @@ function TradeCashAccountsSection() {
       await setStatus({ id: id as never, active });
       toast.success(active ? `${asset} account re-activated` : `${asset} account deactivated — no longer shown to users`);
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Update failed");
+      toast.error(userSafeBackendError(err, "Update failed"));
     }
   };
 
@@ -3550,7 +3550,7 @@ function TradeDepositDetailsSection() {
       toast.success(`${asset} receiving details published`);
       setDrafts((d) => ({ ...d, [asset]: "" }));
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Could not save details");
+      toast.error(userSafeBackendError(err, "Could not save details"));
     } finally {
       setBusyAsset(null);
     }
@@ -3561,7 +3561,7 @@ function TradeDepositDetailsSection() {
       await settleClaim({ claimId: claimId as never, approve });
       toast.success(approve ? "Claim verified — settle the matching deposit to credit the ledger" : "Claim rejected");
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Verification failed");
+      toast.error(userSafeBackendError(err, "Verification failed"));
     }
   };
 

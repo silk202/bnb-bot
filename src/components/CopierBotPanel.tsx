@@ -1,3 +1,4 @@
+import { userSafeBackendError } from "@/lib/backend-outage";
 /**
  * Copier bot panel — Telegram signal copier under the Sniper terminal.
  *
@@ -148,7 +149,7 @@ export default function CopierBotPanel({ onSignal, canExecute, autoApprove, wall
         // — after the outage cooldown below, so a dead upstream is not
         // retried at full rate.
         coolDownPoll(COPIER_POLL_KEY, COPIER_FAILURE_COOLDOWN_MS);
-        console.warn("Copier: poll failed, retrying next cycle:", err instanceof Error ? err.message : err);
+        console.warn("Copier: poll failed, retrying next cycle:", userSafeBackendError(err, "Unknown error"));
         if (!silent) {
           toast.error("Copier poll failed — the next cycle retries automatically.");
         }
@@ -192,7 +193,7 @@ export default function CopierBotPanel({ onSignal, canExecute, autoApprove, wall
       setLastRun(res);
       setManualUrl("");
     } catch (err) {
-      console.warn("Copier: manual paste failed:", err instanceof Error ? err.message : err);
+      console.warn("Copier: manual paste failed:", userSafeBackendError(err, "Unknown error"));
       toast.error("Couldn't ingest that paste — check the URL and try again.");
     } finally {
       setBusy(false);

@@ -1,3 +1,4 @@
+import { userSafeBackendError } from "@/lib/backend-outage";
 import { api } from "@/convex/_generated/api";
 import { detectLocation } from "@/lib/gate";
 import { useMutation, useQuery } from "convex/react";
@@ -161,7 +162,7 @@ export function SubscribeDialog({
           : "Stored in the backend — the email channel is unavailable right now, try again.",
       );
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Submission failed. Please try again.");
+      setError(userSafeBackendError(err, "Submission failed. Please try again."));
     } finally {
       setIsLoading(false);
     }
