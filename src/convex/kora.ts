@@ -271,7 +271,7 @@ export const sweepExpired = internalMutation({
     const stale = await ctx.db
       .query("tradeKoraDeposits")
       .withIndex("by_reference", (q) => q.gt("reference", ""))
-      .collect();
+      .take(500);
     let n = 0;
     for (const row of stale) {
       if (row.status === "pending" && row.ts < cutoff) {

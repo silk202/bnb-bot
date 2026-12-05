@@ -34,7 +34,7 @@ crons.cron(
 // Trade UI or the Telegram dashboard is actually reading prices, so a
 // 1-minute cadence bought nothing but 1,152 wasted calls/day. Worst-case
 // fill latency stays bounded by the cache's own 10-minute freshness rule.
-crons.cron("trade-order-scan", "*/5 * * * *", internal.trade.scanOrders, {});
+crons.cron("trade-order-scan", "*/10 * * * *", internal.trade.scanOrders, {});
 
 // FlashBolt Trade — earn accrual: interest accrues by elapsed time, so the
 // math is identical no matter how rarely the pass runs — 3-hourly keeps
@@ -47,7 +47,7 @@ crons.cron("trade-earn-accrual", "5 */3 * * *", internal.trade.accrueEarn, {});
 // threshold. Idempotent per (txHash, logIndex). Every 3 minutes (was 2):
 // confirmation thresholds already take minutes, so detection latency is
 // unchanged in practice while 240 fewer runs/day leave the call budget.
-crons.cron("trade-chain-watch", "*/3 * * * *", internal.tradeAutoDetection.watchPass, {});
+crons.cron("trade-chain-watch", "*/5 * * * *", internal.tradeAutoDetection.watchPass, {});
 
 // FlashBolt Telegram Bot — scheduled dashboard digest every 10 min: pushes
 // the real live dashboard to every paired chat when digestEnabled (plus a
@@ -69,7 +69,7 @@ crons.cron("telegram-bot-digest", "*/10 * * * *", internal.telegramBot.runDigest
 // background, with the app closed. Idempotent per (source, token address).
 crons.cron(
   "copier-signal-poll",
-  "*/3 * * * *",
+  "*/5 * * * *",
   internal.copier.pollChannelsInternal,
   {},
 );
@@ -105,7 +105,7 @@ crons.cron(
 // Every 10 minutes; no-ops when no token is configured.
 crons.cron(
   "telegram-bot-selfheal",
-  "*/10 * * * *",
+  "*/15 * * * *",
   internal.telegramBot.ensureBotReadyInternal,
   {},
 );
@@ -123,7 +123,7 @@ crons.cron(
 // another (idempotent by construction).
 crons.cron(
   "engine-heartbeat",
-  "*/5 * * * *",
+  "*/10 * * * *",
   internal.terminal.engineHeartbeat,
   {},
 );
@@ -138,7 +138,7 @@ crons.cron(
 // compute (correctness over thrift).
 crons.cron(
   "fleet-metrics-refresh",
-  "*/20 * * * *",
+  "*/30 * * * *",
   internal.signals.refreshFleetMetrics,
   {},
 );
@@ -147,7 +147,7 @@ crons.cron(
 // accounts expire after a fixed window, so stamp stale pending checkouts as
 // expired (and fail their pending txs) so users see an honest status. Every
 // 10 minutes; idempotent.
-crons.cron("kora-expiry-sweep", "*/10 * * * *", internal.kora.sweepExpired, {});
+crons.cron("kora-expiry-sweep", "*/15 * * * *", internal.kora.sweepExpired, {});
 
 // Audit-log pruning — auditLogs is unbounded and live-subscribed by the
 // operator console, so table size multiplies subscription DB I/O (the free
@@ -160,7 +160,7 @@ crons.cron("kora-expiry-sweep", "*/10 * * * *", internal.kora.sweepExpired, {});
 // one cheap query each. Idempotent.
 crons.cron(
   "audit-log-prune",
-  "*/10 * * * *",
+  "*/15 * * * *",
   internal.gate.pruneAuditLogs,
   {},
 );
@@ -197,7 +197,7 @@ crons.cron(
 // past its window, so the higher cadence is cheap in the steady state.
 crons.cron(
   "daily-retention",
-  "*/10 * * * *",
+  "*/15 * * * *",
   internal.retention.applyDailyRetention,
   {},
 );
