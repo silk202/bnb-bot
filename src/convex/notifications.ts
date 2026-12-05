@@ -238,6 +238,7 @@ export const recordMarketNewsAlerts = internalMutation({
   },
   handler: async (ctx, { items }) => {
     const subs = await ctx.db.query("subscribers").take(5000);
+    if (subs.length >= 5000) console.warn(`[notifications] hit 5000-subscriber bound; some subscribers may be skipped`);
     const subscriberEmails = new Map<string, AlertPrefs>();
     for (const s of subs) {
       if (s.status === "blocked") continue;
@@ -353,6 +354,7 @@ export const recordSessionAlerts = internalMutation({
   },
   handler: async (ctx, { session, sessionLabel, title, body }) => {
     const subs = await ctx.db.query("subscribers").take(5000);
+    if (subs.length >= 5000) console.warn(`[notifications] hit 5000-subscriber bound; some subscribers may be skipped`);
     const subscriberEmails = new Map<string, AlertPrefs>();
     for (const s of subs) {
       if (s.status === "blocked") continue;

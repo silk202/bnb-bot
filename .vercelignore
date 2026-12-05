@@ -1,0 +1,14 @@
+main.ts
+convex/
+src/
+scripts/
+solana/
+isolates/
+mirror-v2.9.0.zip
+.env*
+.git
+.github
+node_modules
+reports
+backups
+artifacts
