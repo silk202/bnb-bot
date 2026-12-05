@@ -1128,7 +1128,8 @@ const schema = defineSchema(
       reference: v.string(),
       status: v.union(v.literal("pending"), v.literal("verified"), v.literal("rejected")),
       ts: v.number(),
-    }).index("by_status", ["status"]),
+    }).index("by_status", ["status"])
+      .index("by_user", ["userId"]),
 
     // Cryptographically-verified deposit address bindings. A user proves
     // control of their own address by signing a server challenge (EVM

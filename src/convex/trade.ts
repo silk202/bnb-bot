@@ -702,9 +702,11 @@ export const listMyDepositClaims = query({
   handler: async (ctx) => {
     const user = await getCurrentUser(ctx);
     if (!user) return [];
-    const rows = await ctx.db.query("tradeDepositClaims").collect();
+    const rows = await ctx.db
+      .query("tradeDepositClaims")
+      .withIndex("by_user", (q) => q.eq("userId", user._id))
+      .collect();
     return rows
-      .filter((c) => c.userId === user._id)
       .sort((a, b) => b.ts - a.ts)
       .slice(0, 20)
       .map((c) => ({

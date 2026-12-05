@@ -2120,7 +2120,7 @@ export const getGuestPasscodeInfo = query({
     const mode = op?.guestPasscodeMode ?? "popup";
     // Query all operatorCodes directly — there is only one operator, so we
     // can find guest passcodes without decrypting the operator email.
-    const rows = await ctx.db.query("operatorCodes").collect();
+    const rows = await ctx.db.query("operatorCodes").take(500);
     const latest = rows
       .filter(
         (r) =>
@@ -2248,12 +2248,14 @@ export const verifySignInOtp = mutation({
       windowMs: 60_000,
       message: "Too many OTP attempts — try again in a minute.",
     });
-    const rows = await ctx.db.query("operatorCodes").collect();
+    const rows = await ctx.db
+      .query("operatorCodes")
+      .withIndex("by_email", (q) => q.eq("email", norm))
+      .collect();
     const row = rows
       .filter(
         (r) =>
           (r.purpose as string) === "sign-in-otp" &&
-          r.email === norm &&
           !r.used &&
           r.expiresAt > Date.now(),
       )

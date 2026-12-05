@@ -84,7 +84,7 @@ export const getActiveBuckets = query({
       const identity = await ctx.auth.getUserIdentity();
       const email = identity?.email?.trim().toLowerCase();
       if (!email || !(await isOperatorEmail(ctx, email))) return [];
-      const rows = await ctx.db.query("rateLimits").collect();
+      const rows = await ctx.db.query("rateLimits").take(500);
       const now = Date.now();
       return rows
         .filter((r) => r.count > 0)
