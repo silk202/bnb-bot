@@ -237,11 +237,11 @@ export const recordMarketNewsAlerts = internalMutation({
     ),
   },
   handler: async (ctx, { items }) => {
-    const subs = await ctx.db.query("subscribers").collect();
+    const subs = await ctx.db.query("subscribers").take(5000);
     const subscriberEmails = new Map<string, AlertPrefs>();
     for (const s of subs) {
       if (s.status === "blocked") continue;
-      subscriberEmails.set(s.email, {
+      subscriberEmails.set(s.email.trim().toLowerCase(), {
         marketNews: s.alertPrefs?.marketNews ?? true,
         sessionAlerts: s.alertPrefs?.sessionAlerts ?? true,
         honeyPot: s.alertPrefs?.honeyPot ?? true,
@@ -249,12 +249,16 @@ export const recordMarketNewsAlerts = internalMutation({
       });
     }
     if (subscriberEmails.size === 0) return 0;
-    const users = await ctx.db.query("users").collect();
+    // BUDGET (DB I/O): iterate active subscribers and point-read their user
+    // row via the email index, instead of collecting ALL users and filtering.
     let inserted = 0;
-    for (const user of users) {
-      const email = user.email?.trim().toLowerCase();
-      const prefs = email ? subscriberEmails.get(email) : undefined;
-      if (!email || !prefs || !prefs.marketNews) continue;
+    for (const [email, prefs] of subscriberEmails) {
+      if (!prefs.marketNews) continue;
+      const matchedUsers = await ctx.db
+        .query("users")
+        .withIndex("email", (q) => q.eq("email", email))
+        .collect();
+      for (const user of matchedUsers) {
       // BUDGET (DB I/O): the dedupe only ever looks at market-news rows —
       // read exactly those through the by_user_kind index instead of each
       // user's ENTIRE notification history (the operator's alone holds
@@ -281,7 +285,8 @@ export const recordMarketNewsAlerts = internalMutation({
         alertedTitles.add(item.title.toLowerCase());
         inserted += 1;
       }
-    }
+      } // matchedUsers
+    } // subscriberEmails
     return inserted;
   },
 });
@@ -347,11 +352,11 @@ export const recordSessionAlerts = internalMutation({
     body: v.string(),
   },
   handler: async (ctx, { session, sessionLabel, title, body }) => {
-    const subs = await ctx.db.query("subscribers").collect();
+    const subs = await ctx.db.query("subscribers").take(5000);
     const subscriberEmails = new Map<string, AlertPrefs>();
     for (const s of subs) {
       if (s.status === "blocked") continue;
-      subscriberEmails.set(s.email, {
+      subscriberEmails.set(s.email.trim().toLowerCase(), {
         marketNews: s.alertPrefs?.marketNews ?? true,
         sessionAlerts: s.alertPrefs?.sessionAlerts ?? true,
         honeyPot: s.alertPrefs?.honeyPot ?? true,
@@ -359,12 +364,16 @@ export const recordSessionAlerts = internalMutation({
       });
     }
     if (subscriberEmails.size === 0) return 0;
-    const users = await ctx.db.query("users").collect();
+    // BUDGET (DB I/O): iterate active subscribers and point-read their user
+    // row via the email index, instead of collecting ALL users.
     let inserted = 0;
-    for (const user of users) {
-      const email = user.email?.trim().toLowerCase();
-      const prefs = email ? subscriberEmails.get(email) : undefined;
-      if (!email || !prefs || !prefs.sessionAlerts) continue;
+    for (const [email, prefs] of subscriberEmails) {
+      if (!prefs.sessionAlerts) continue;
+      const matchedUsers = await ctx.db
+        .query("users")
+        .withIndex("email", (q) => q.eq("email", email))
+        .collect();
+      for (const user of matchedUsers) {
       await ctx.db.insert("notifications", {
         userId: user._id,
         kind: "session_update",
@@ -374,7 +383,8 @@ export const recordSessionAlerts = internalMutation({
         read: false,
       });
       inserted += 1;
-    }
+      } // matchedUsers
+    } // subscriberEmails
     return inserted;
   },
 });
@@ -404,7 +414,7 @@ export const recordBotHealthAlert = internalMutation({
   },
   handler: async (ctx, { title, body, dedupeKey }) => {
     const now = Date.now();
-    const states = await ctx.db.query("terminalStates").collect();
+    const states = await ctx.db.query("terminalStates").take(5000);
     const seen = new Set<string>();
     let inserted = 0;
     for (const state of states) {

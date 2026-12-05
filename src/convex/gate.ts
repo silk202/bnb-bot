@@ -1088,9 +1088,10 @@ export const updateAlertPrefs = mutation({
  *  never returned: masked placeholders only, so the plaintext cannot be copied
  *  anywhere before the operator confirms payment and triggers "send". */
 export const listSubscribers = query({
-  args: {},
-  handler: async (ctx) => {
-    const rows = await ctx.db.query("subscribers").collect();
+  args: { limit: v.optional(v.number()) },
+  handler: async (ctx, args) => {
+    const limit = Math.min(Math.max(args?.limit ?? 1000, 1), 5000);
+    const rows = await ctx.db.query("subscribers").order("desc").take(limit);
     return rows
       .sort((a, b) => b.createdAt - a.createdAt)
       .map((r) => ({
