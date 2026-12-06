@@ -6,10 +6,10 @@
  *   • the Raydium program ids (AMM v4 + CPMM),
  *   • pool discovery via Raydium's public REST API (no SDK required),
  *   • a read-only price quote for a pool,
- *   • a swap-instruction builder. Real instruction building requires the
- *     Raydium Trade API / SDK; today this returns an honest
- *     `{ ok: false, reason: "not-implemented" }` rather than fabricating
- *     instructions. Nothing here signs or broadcasts.
+ *   • a swap-instruction builder backed by the Raydium Trade API
+ *     (compute/swap-base-in + transaction/swap-base-in), deserialized as a
+ *     LEGACY transaction so its instructions can be composed into a larger
+ *     transaction. Nothing here signs or broadcasts.
  *
  * Pool discovery and quoting perform real network I/O and return empty/null
  * honestly on failure. Nothing is mocked.
@@ -99,15 +99,20 @@ export function quoteRaydiumPool(pool: RaydiumPool): RaydiumQuote | null {
   return { pool: pool.address, priceA: pool.price, priceB: 1 / pool.price };
 }
 
+export const RAYDIUM_WSOL_MINT =
+  "So11111111111111111111111111111111111111112";
+
 export interface RaydiumSwapParams {
-  /** Live Solana RPC URL (http(s)). */
-  rpcUrl: string;
-  /** Raydium pool address (base58). */
-  poolAddress: string;
+  /** Live Solana RPC URL (http(s)) — optional; Trade API needs no RPC. */
+  rpcUrl?: string;
+  /** Raydium pool address (base58) — optional hint; Trade API routes on its own. */
+  poolAddress?: string;
   /** Input amount in base units. */
   inputAmount: bigint;
   /** Mint of the input token (base58). */
   inputMint: string;
+  /** Mint of the output token (base58). */
+  outputMint: string;
   /** Token authority / signer public key (base58). */
   signer: string;
   /** Slippage tolerance in bps (default 50 = 0.5%). */
@@ -124,14 +129,23 @@ export type RaydiumSwapResult =
     }
   | { ok: false; reason: string; message: string };
 
+const RAYDIUM_TRADE_HOST = "https://transaction-v1.raydium.io";
+
 /**
- * Build real Raydium swap instructions.
+ * Build real Raydium swap instructions via the Raydium Trade API.
  *
- * Raydium's on-chain swap requires either the SDK or the server-side Trade
- * API. Neither is wired here yet, so this returns an honest
- * `{ ok: false, reason: "not-implemented" }` instead of fabricating
- * instructions. Pool discovery and quoting above are real. Nothing is signed
- * or broadcast.
+ * Flow (per Raydium docs):
+ *   1. GET  /compute/swap-base-in  — quote + route plan (input amount known)
+ *   2. POST /transaction/swap-base-in — serialized (LEGACY) swap transaction
+ *
+ * The returned transaction is a full, signed-ready Solana transaction. We
+ * deserialize it as a LEGACY `Transaction` (no address-lookup tables) and
+ * extract its instruction list, so callers can compose the swap into a larger
+ * transaction (e.g. a flash-arb bracket). Nothing is signed or broadcast;
+ * the `signer` is only used as the transaction's fee payer/account owner.
+ *
+ * Returns `{ ok: false }` with an honest reason on any missing input, HTTP
+ * failure, or deserialization error. No instructions are fabricated.
  */
 export async function buildRaydiumSwapInstruction(
   params?: RaydiumSwapParams,
@@ -139,23 +153,133 @@ export async function buildRaydiumSwapInstruction(
   if (!params) {
     return {
       ok: false,
-      reason: "not-implemented",
-      message:
-        "Raydium swap instruction building requires the Raydium Trade API/SDK. Pool discovery + quoting are available; no swap is fabricated.",
+      reason: "missing-params",
+      message: "Missing required Raydium swap parameters.",
     };
   }
-  const { rpcUrl, poolAddress, inputAmount, inputMint, signer } = params;
-  if (!rpcUrl || !poolAddress || !inputMint || !signer) {
+  const {
+    inputAmount,
+    inputMint,
+    outputMint,
+    signer,
+    slippageToleranceBps,
+  } = params;
+  if (!inputMint || !outputMint || !signer) {
     return { ok: false, reason: "missing-params", message: "Missing required Raydium swap parameters." };
   }
   if (typeof inputAmount !== "bigint" || inputAmount <= 0n) {
     return { ok: false, reason: "invalid-amount", message: "inputAmount must be a positive bigint." };
   }
-  // Honest: not wired to the Trade API yet.
-  return {
-    ok: false,
-    reason: "not-implemented",
-    message:
-      "Raydium swap instruction building is not wired to the Trade API yet. Pool discovery + quoting are available; no swap is fabricated.",
-  };
+  const slippage = Math.max(0, Math.min(10_000, Math.floor(slippageToleranceBps ?? 50)));
+  const wrapSol = inputMint === RAYDIUM_WSOL_MINT;
+  const unwrapSol = outputMint === RAYDIUM_WSOL_MINT;
+
+  try {
+    // 1) Quote.
+    const computeUrl =
+      `${RAYDIUM_TRADE_HOST}/compute/swap-base-in` +
+      `?inputMint=${encodeURIComponent(inputMint)}` +
+      `&outputMint=${encodeURIComponent(outputMint)}` +
+      `&amount=${inputAmount.toString()}` +
+      `&slippageBps=${slippage}` +
+      `&txVersion=LEGACY`;
+    const computeRes = await fetch(computeUrl, { headers: { accept: "application/json" } });
+    const computeText = await computeRes.text().catch(() => "");
+    if (!computeRes.ok) {
+      return {
+        ok: false,
+        reason: "raydium-compute-failed",
+        message: `Raydium compute HTTP ${computeRes.status}${computeText ? ` — ${computeText.slice(0, 140)}` : ""}`,
+      };
+    }
+    let computeJson: { success?: boolean; msg?: string; data?: unknown };
+    try {
+      computeJson = JSON.parse(computeText) as { success?: boolean; msg?: string; data?: unknown };
+    } catch {
+      return { ok: false, reason: "raydium-compute-failed", message: "Raydium compute returned non-JSON." };
+    }
+    if (computeJson?.success !== true || !computeJson.data) {
+      return {
+        ok: false,
+        reason: "raydium-compute-failed",
+        message: computeJson?.msg ?? "Raydium compute returned no route.",
+      };
+    }
+
+    // 2) Build the serialized transaction.
+    const buildRes = await fetch(`${RAYDIUM_TRADE_HOST}/transaction/swap-base-in`, {
+      method: "POST",
+      headers: { "content-type": "application/json", accept: "application/json" },
+      body: JSON.stringify({
+        computeUnitPriceMicroLamports: "0",
+        swapResponse: computeJson,
+        txVersion: "LEGACY",
+        wallet: signer,
+        wrapSol,
+        unwrapSol,
+      }),
+    });
+    const buildText = await buildRes.text().catch(() => "");
+    if (!buildRes.ok) {
+      return {
+        ok: false,
+        reason: "raydium-build-failed",
+        message: `Raydium build HTTP ${buildRes.status}${buildText ? ` — ${buildText.slice(0, 140)}` : ""}`,
+      };
+    }
+    let buildJson: { success?: boolean; msg?: string; data?: unknown };
+    try {
+      buildJson = JSON.parse(buildText) as { success?: boolean; msg?: string; data?: unknown };
+    } catch {
+      return { ok: false, reason: "raydium-build-failed", message: "Raydium build returned non-JSON." };
+    }
+    if (buildJson?.success !== true) {
+      return {
+        ok: false,
+        reason: "raydium-build-failed",
+        message: buildJson?.msg ?? "Raydium build returned no transaction.",
+      };
+    }
+
+    // The build response carries `data: [{ transaction: base64 }, ...]`
+    // (or, on some mirrors, a single `{ transaction }` object).
+    const list = Array.isArray(buildJson.data)
+      ? (buildJson.data as Array<{ transaction?: string }>)
+      : buildJson.data && typeof buildJson.data === "object" && "transaction" in (buildJson.data as object)
+        ? [buildJson.data as { transaction?: string }]
+        : [];
+    const first = list.find((t) => typeof t?.transaction === "string");
+    if (!first?.transaction) {
+      return {
+        ok: false,
+        reason: "raydium-build-failed",
+        message: "Raydium build returned no serialized transaction.",
+      };
+    }
+
+    // 3) Deserialize as LEGACY and extract instructions (no ALT resolution).
+    const { Transaction } = await import("@solana/web3.js");
+    const { Buffer } = await import("buffer");
+    const tx = Transaction.from(Buffer.from(first.transaction, "base64"));
+    const instructions = tx.instructions ?? [];
+    if (instructions.length === 0) {
+      return {
+        ok: false,
+        reason: "raydium-empty",
+        message: "Raydium build produced a transaction with no instructions.",
+      };
+    }
+
+    return {
+      ok: true,
+      instructions,
+      quote: computeJson.data,
+    };
+  } catch (e) {
+    return {
+      ok: false,
+      reason: "raydium-error",
+      message: e instanceof Error ? e.message : "Raydium swap build failed.",
+    };
+  }
 }

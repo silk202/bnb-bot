@@ -13,10 +13,10 @@ describe("Raydium adapter", () => {
     expect(RAYDIUM_CPMM_PROGRAM_ID).toBe("CPMMoo8L3F4NbTegBCKVNunggL7H1ZpdTHKxQB5qKP1C");
   });
 
-  test("buildRaydiumSwapInstruction reports not-implemented without params", async () => {
+  test("buildRaydiumSwapInstruction reports missing-params without params", async () => {
     const r = await buildRaydiumSwapInstruction();
     expect(r.ok).toBe(false);
-    if (!r.ok) expect(r.reason).toBe("not-implemented");
+    if (!r.ok) expect(r.reason).toBe("missing-params");
   });
 
   test("buildRaydiumSwapInstruction reports missing-params", async () => {
@@ -31,6 +31,7 @@ describe("Raydium adapter", () => {
       poolAddress: "pool",
       inputAmount: 0n,
       inputMint: "mint",
+      outputMint: "out",
       signer: "signer",
     });
     expect(r.ok).toBe(false);

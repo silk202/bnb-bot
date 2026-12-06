@@ -252,10 +252,11 @@ export default function SolScanner() {
         let reason = railVerdict.ok
           ? "The rail is authorized, but no flash-arb bracket could be built — no contract call is fabricated and no Jupiter swap runs under a contract label. Switch to the Jupiter rail to trade."
           : railVerdict.message;
-        try {
-          const { buildFlashArbExecutionBracket } = await import("@/lib/solana-live-execution");
-          const { PublicKey } = await import("@solana/web3.js");
-          const loanLamports = Math.max(1, Math.floor((r.loanSizeSol ?? r.loanSizeBnb) * LAMPORTS_SOL));
+        if (railVerdict.ok) {
+          try {
+            const { buildFlashArbExecutionBracket } = await import("@/lib/solana-live-execution");
+            const { PublicKey } = await import("@solana/web3.js");
+            const loanLamports = Math.max(1, Math.floor((r.loanSizeSol ?? r.loanSizeBnb) * LAMPORTS_SOL));
           const bracket = await buildFlashArbExecutionBracket({
             gate: {
               railSettings: {
@@ -284,6 +285,7 @@ export default function SolScanner() {
           else reason = `Unsigned flash-arb bracket built (${bracket.kind}). On-chain execution remains disabled (FlashArbNotEnabled) until audit.`;
         } catch (e) {
           reason = e instanceof Error ? e.message : reason;
+        }
         }
         await recordRef.current({
           label: r.legs.join(" → "),
