@@ -155,6 +155,22 @@ const schema = defineSchema(
       // Pinned cluster genesis hash; the engine refuses to sign when the RPC
       // reports a different (or unreadable) hash. Empty = built-in per cluster.
       solPinnedGenesis: v.optional(v.string()),
+      // ── SOL flash-arb lender account config (MarginFi v2 + Solend) ──
+      // USER-SUPPLIED on-chain addresses the flash-arb rail needs in order to
+      // borrow from MarginFi v2 / Solend (Jupiter Lend derives every account
+      // from on-chain seeds and needs none). Stored as base58 strings; the
+      // scanner converts them to PublicKeys and the fetchers verify existence.
+      // Empty / absent = honest "accounts-not-configured" refusal — never
+      // fabricated.
+      solMarginfiAccount: v.optional(v.string()),
+      solMarginfiGroup: v.optional(v.string()),
+      solMarginfiOracles: v.optional(v.array(v.string())),
+      solSolendReserve: v.optional(v.string()),
+      solSolendLendingMarket: v.optional(v.string()),
+      solSolendUserTokenAccount: v.optional(v.string()),
+      solSolendReserveLiquiditySupply: v.optional(v.string()),
+      solSolendFeeReceiver: v.optional(v.string()),
+      solSolendHostFeeReceiver: v.optional(v.string()),
       // Addresses of Solana wallets imported into the SOL sniper via /import.
       // Only PUBLIC addresses live here — private keys/mnemonics are validated
       // locally and never leave the operator's browser session.

@@ -2701,6 +2701,16 @@ export const setSettings = mutation({
     solContractAuthorized: v.optional(v.boolean()),
     solAuditApproved: v.optional(v.boolean()),
     solPinnedGenesis: v.optional(v.string()),
+    // SOL flash-arb lender account config (MarginFi v2 + Solend)
+    solMarginfiAccount: v.optional(v.string()),
+    solMarginfiGroup: v.optional(v.string()),
+    solMarginfiOracles: v.optional(v.array(v.string())),
+    solSolendReserve: v.optional(v.string()),
+    solSolendLendingMarket: v.optional(v.string()),
+    solSolendUserTokenAccount: v.optional(v.string()),
+    solSolendReserveLiquiditySupply: v.optional(v.string()),
+    solSolendFeeReceiver: v.optional(v.string()),
+    solSolendHostFeeReceiver: v.optional(v.string()),
     // Public addresses of wallets imported through the SOL sniper's /import
     // command. The private material is never transmitted — the client derives
     // the address locally via ed25519 and persists only the public identity.

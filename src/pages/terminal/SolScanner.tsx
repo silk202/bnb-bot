@@ -288,6 +288,15 @@ export default function SolScanner() {
                   connection: conn,
                   signer: signerPk,
                   mint: wsolMint,
+                  marginfiAccount: state?.solMarginfiAccount ? new PublicKey(state.solMarginfiAccount) : undefined,
+                  marginfiGroup: state?.solMarginfiGroup ? new PublicKey(state.solMarginfiGroup) : undefined,
+                  marginfiOracles: state?.solMarginfiOracles?.map((s) => new PublicKey(s)),
+                  solendReserve: state?.solSolendReserve ? new PublicKey(state.solSolendReserve) : undefined,
+                  solendLendingMarket: state?.solSolendLendingMarket ? new PublicKey(state.solSolendLendingMarket) : undefined,
+                  solendUserTokenAccount: state?.solSolendUserTokenAccount ? new PublicKey(state.solSolendUserTokenAccount) : undefined,
+                  solendReserveLiquiditySupply: state?.solSolendReserveLiquiditySupply ? new PublicKey(state.solSolendReserveLiquiditySupply) : undefined,
+                  solendFeeReceiver: state?.solSolendFeeReceiver ? new PublicKey(state.solSolendFeeReceiver) : undefined,
+                  solendHostFeeReceiver: state?.solSolendHostFeeReceiver ? new PublicKey(state.solSolendHostFeeReceiver) : undefined,
                 })
               : { ok: false as const, reason: "no-wallet", message: "No signing wallet connected — lender accounts cannot be derived. Connect a wallet in SOL Wallets before arming the solcontract rail." };
 

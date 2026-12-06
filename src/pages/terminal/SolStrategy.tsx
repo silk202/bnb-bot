@@ -67,6 +67,17 @@ export default function SolStrategy() {
   const [programId, setProgramId] = useState("");
   const [contractAuthorized, setContractAuthorized] = useState(false);
   const [auditApproved, setAuditApproved] = useState(false);
+  // SOL flash-arb lender account config (MarginFi v2 + Solend). Jupiter Lend
+  // derives every account from on-chain seeds and needs none of these.
+  const [marginfiAccount, setMarginfiAccount] = useState("");
+  const [marginfiGroup, setMarginfiGroup] = useState("");
+  const [marginfiOracles, setMarginfiOracles] = useState("");
+  const [solendReserve, setSolendReserve] = useState("");
+  const [solendLendingMarket, setSolendLendingMarket] = useState("");
+  const [solendUserTokenAccount, setSolendUserTokenAccount] = useState("");
+  const [solendReserveLiquiditySupply, setSolendReserveLiquiditySupply] = useState("");
+  const [solendFeeReceiver, setSolendFeeReceiver] = useState("");
+  const [solendHostFeeReceiver, setSolendHostFeeReceiver] = useState("");
   const [pinnedGenesis, setPinnedGenesis] = useState("");
   const [observedGenesis, setObservedGenesis] = useState<string | null>(null);
   const [pinLoading, setPinLoading] = useState(false);
@@ -93,7 +104,16 @@ export default function SolStrategy() {
     if (state?.solContractAuthorized !== undefined) setContractAuthorized(state.solContractAuthorized);
     if (state?.solAuditApproved !== undefined) setAuditApproved(state.solAuditApproved);
     if (state?.solPinnedGenesis !== undefined) setPinnedGenesis(state.solPinnedGenesis);
-  }, [state?.minProfit, state?.cadence, state?.maxLoan, state?.slippage, state?.dexWhitelists, state?.solNetwork, state?.solRpcOverrides, state?.solExecutionRail, state?.solContractProgramId, state?.solContractAuthorized, state?.solAuditApproved, state?.solPinnedGenesis]);
+    if (state?.solMarginfiAccount !== undefined) setMarginfiAccount(state.solMarginfiAccount);
+    if (state?.solMarginfiGroup !== undefined) setMarginfiGroup(state.solMarginfiGroup);
+    if (state?.solMarginfiOracles !== undefined) setMarginfiOracles(state.solMarginfiOracles.join(", "));
+    if (state?.solSolendReserve !== undefined) setSolendReserve(state.solSolendReserve);
+    if (state?.solSolendLendingMarket !== undefined) setSolendLendingMarket(state.solSolendLendingMarket);
+    if (state?.solSolendUserTokenAccount !== undefined) setSolendUserTokenAccount(state.solSolendUserTokenAccount);
+    if (state?.solSolendReserveLiquiditySupply !== undefined) setSolendReserveLiquiditySupply(state.solSolendReserveLiquiditySupply);
+    if (state?.solSolendFeeReceiver !== undefined) setSolendFeeReceiver(state.solSolendFeeReceiver);
+    if (state?.solSolendHostFeeReceiver !== undefined) setSolendHostFeeReceiver(state.solSolendHostFeeReceiver);
+  }, [state?.minProfit, state?.cadence, state?.maxLoan, state?.slippage, state?.dexWhitelists, state?.solNetwork, state?.solRpcOverrides, state?.solExecutionRail, state?.solContractProgramId, state?.solContractAuthorized, state?.solAuditApproved, state?.solPinnedGenesis, state?.solMarginfiAccount, state?.solMarginfiGroup, state?.solMarginfiOracles, state?.solSolendReserve, state?.solSolendLendingMarket, state?.solSolendUserTokenAccount, state?.solSolendReserveLiquiditySupply, state?.solSolendFeeReceiver, state?.solSolendHostFeeReceiver]);
 
   // Read the cluster's CURRENT genesis hash from the same RPC execution uses,
   // so the pin shows former (pinned) and current side by side. Read-only.
@@ -208,6 +228,21 @@ export default function SolStrategy() {
         solContractAuthorized: contractAuthorized,
         solAuditApproved: auditApproved,
         solPinnedGenesis: pinnedGenesis.trim(),
+        // SOL flash-arb lender account config — trimmed; empty strings cleared
+        // so an operator can unset a stale address. Oracles parsed from a
+        // comma-separated list.
+        solMarginfiAccount: marginfiAccount.trim(),
+        solMarginfiGroup: marginfiGroup.trim(),
+        solMarginfiOracles: marginfiOracles
+          .split(/[\s,]+/)
+          .map((s) => s.trim())
+          .filter(Boolean),
+        solSolendReserve: solendReserve.trim(),
+        solSolendLendingMarket: solendLendingMarket.trim(),
+        solSolendUserTokenAccount: solendUserTokenAccount.trim(),
+        solSolendReserveLiquiditySupply: solendReserveLiquiditySupply.trim(),
+        solSolendFeeReceiver: solendFeeReceiver.trim(),
+        solSolendHostFeeReceiver: solendHostFeeReceiver.trim(),
       });
       toast.success("SOL strategy saved", {
         description:
@@ -756,6 +791,40 @@ export default function SolStrategy() {
                   </span>
                 </div>
               ))}
+            </CardContent>
+          </Card>
+
+          {/* Lender account config — MarginFi v2 + Solend need user-supplied
+              on-chain addresses; Jupiter Lend derives everything from seeds. */}
+          <Card className="border-border/70 bg-card/40">
+            <CardHeader className="pb-3">
+              <CardTitle className="flex items-center gap-2 text-sm font-semibold">
+                <Landmark className="size-4 text-primary" />
+                Lender accounts (flash-arb)
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-3">
+              <p className="text-[10px] text-muted-foreground">
+                MarginFi v2 and Solend need user-supplied on-chain addresses to
+                borrow; Jupiter Lend derives every account from seeds and needs
+                none. Leave blank to keep the lender honest-refused
+                (accounts-not-configured) — never fabricated.
+              </p>
+              <div className="space-y-1.5">
+                <div className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">MarginFi v2</div>
+                <Input value={marginfiAccount} onChange={(e) => setMarginfiAccount(e.target.value)} className="h-8 font-mono text-xs" placeholder="marginfi account (base58)" spellCheck={false} />
+                <Input value={marginfiGroup} onChange={(e) => setMarginfiGroup(e.target.value)} className="h-8 font-mono text-xs" placeholder="marginfi group (base58)" spellCheck={false} />
+                <Input value={marginfiOracles} onChange={(e) => setMarginfiOracles(e.target.value)} className="h-8 font-mono text-xs" placeholder="oracles (comma-separated base58)" spellCheck={false} />
+              </div>
+              <div className="space-y-1.5">
+                <div className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">Solend</div>
+                <Input value={solendReserve} onChange={(e) => setSolendReserve(e.target.value)} className="h-8 font-mono text-xs" placeholder="reserve (base58)" spellCheck={false} />
+                <Input value={solendLendingMarket} onChange={(e) => setSolendLendingMarket(e.target.value)} className="h-8 font-mono text-xs" placeholder="lending market (base58)" spellCheck={false} />
+                <Input value={solendUserTokenAccount} onChange={(e) => setSolendUserTokenAccount(e.target.value)} className="h-8 font-mono text-xs" placeholder="user token account (base58)" spellCheck={false} />
+                <Input value={solendReserveLiquiditySupply} onChange={(e) => setSolendReserveLiquiditySupply(e.target.value)} className="h-8 font-mono text-xs" placeholder="reserve liquidity supply (base58)" spellCheck={false} />
+                <Input value={solendFeeReceiver} onChange={(e) => setSolendFeeReceiver(e.target.value)} className="h-8 font-mono text-xs" placeholder="fee receiver (base58)" spellCheck={false} />
+                <Input value={solendHostFeeReceiver} onChange={(e) => setSolendHostFeeReceiver(e.target.value)} className="h-8 font-mono text-xs" placeholder="host fee receiver (base58, optional)" spellCheck={false} />
+              </div>
             </CardContent>
           </Card>
         </div>
