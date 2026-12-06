@@ -130,9 +130,10 @@ export async function buildOrcaSwapInstruction(
 
   try {
     // Dynamic imports keep the rest of the project on @solana/web3.js v1.
-    const kit: any = await import("@solana/kit");
-    const orca: any = await import("@orca-so/whirlpools");
-    const signers: any = await import("@solana/signers");
+    // Types come from the packages' own declarations — no `any`.
+    const kit = await import("@solana/kit");
+    const orca = await import("@orca-so/whirlpools");
+    const signers = await import("@solana/signers");
 
     const rpc = kit.createSolanaRpc(rpcUrl);
     const noopSigner = signers.createNoopSigner(kit.address(signer));
@@ -149,8 +150,8 @@ export async function buildOrcaSwapInstruction(
       },
     );
 
-    const instructions: TransactionInstruction[] = (result.instructions ?? []).map((ix: any) => {
-      const keys = (ix.accounts ?? []).map((a: any) => {
+    const instructions: TransactionInstruction[] = (result.instructions ?? []).map((ix) => {
+      const keys = (ix.accounts ?? []).map((a) => {
         const role = typeof a.role === "number" ? a.role : 0;
         // AccountRole: 0 readonly, 1 writable, 2 readonly signer, 3 writable signer
         const isSigner = role === 2 || role === 3;

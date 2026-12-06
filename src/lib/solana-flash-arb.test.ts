@@ -3,6 +3,7 @@ import {
   FLASH_ARB_VAULT_MIN_LAMPORTS,
   flashArbGate,
   buildFlashArbInstruction,
+  buildFlashArbLiveBracket,
   wireLenderBuilder,
   FLASH_ARB_PROGRAM_ID_PIN,
 } from "./solana-flash-arb";
@@ -119,6 +120,55 @@ describe("flash_arb instruction builder", () => {
     expect(ix.keys[0].isSigner).toBe(false);
     expect(ix.keys[1].isSigner).toBe(true);
     expect(ix.keys[1].isWritable).toBe(false);
+  });
+
+  test("buildFlashArbLiveBracket refuses on gate failure", async () => {
+    const r = await buildFlashArbLiveBracket({
+      gate: {
+        railSettings: null,
+        engine: "solcontract",
+        cluster: "mainnet",
+        loanLamports: 1_000_000_000,
+        quotedNetLamports: 5_000_000,
+      },
+      lender: "Jupiter Lend",
+      borrowAmount: 1_000_000_000n,
+      repayAmount: 1_000_000_000n,
+      feeAmount: 0n,
+      config: new PublicKey("11111111111111111111111111111111"),
+      executor: new PublicKey("11111111111111111111111111111112"),
+    });
+    expect(r.ok).toBe(false);
+  });
+
+  test("buildFlashArbLiveBracket reports missing accounts when gate passes", async () => {
+    const RAIL = {
+      rail: "solcontract" as const,
+      cluster: "mainnet" as const,
+      programId: SOL_PROGRAM_ID_PIN,
+      authorized: true,
+      auditApproved: true,
+    };
+    const r = await buildFlashArbLiveBracket({
+      gate: {
+        railSettings: RAIL,
+        engine: "solcontract",
+        cluster: "mainnet",
+        loanLamports: 1_000_000_000,
+        quotedNetLamports: 5_000_000,
+        minProfitPct: 0,
+        expectedGenesis: "5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d",
+        observedGenesis: "5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d",
+      },
+      lender: "Jupiter Lend",
+      borrowAmount: 1_000_000_000n,
+      repayAmount: 1_000_000_000n,
+      feeAmount: 0n,
+      config: new PublicKey("11111111111111111111111111111111"),
+      executor: new PublicKey("11111111111111111111111111111112"),
+    });
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.reason).toBe("missing-accounts");
   });
 
   test("wireLenderBuilder is an alias for buildBracketForLender", () => {

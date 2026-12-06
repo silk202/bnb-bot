@@ -174,5 +174,95 @@ export function buildFlashArbInstruction(
 export { buildBracketForLender };
 export { buildBracketForLender as wireLenderBuilder } from "./solana-lender-dispatch";
 
+// ---------------------------------------------------------------------------
+// Live path wiring — compose a full flash-arb bracket end to end
+// ---------------------------------------------------------------------------
+
+import type { FlashLoanAccounts } from "./solana-jupiter-lend";
+import type { MarginfiFlashLoanAccounts } from "./solana-marginfi";
+import type { SolendFlashLoanAccounts } from "./solana-solend";
+
+export interface FlashArbLiveBracketParams {
+  /** Off-chain gate input (rail/cluster/vault-min/profit). */
+  gate: FlashArbGateInput;
+  /** Lender name selected by the rotation. */
+  lender: string;
+  /** Jupiter Lend accounts (required for Jupiter Lend). */
+  jupiterAccounts?: FlashLoanAccounts;
+  /** MarginFi accounts (required for MarginFi). */
+  marginfiAccounts?: MarginfiFlashLoanAccounts;
+  /** Solend accounts (required for Solend). */
+  solendAccounts?: SolendFlashLoanAccounts;
+  /** Borrow amount in base units. */
+  borrowAmount: bigint;
+  /** Repay amount (borrow + fee) in base units. */
+  repayAmount: bigint;
+  /** Fee in base units. */
+  feeAmount: bigint;
+  /** Config PDA for the flash_arb instruction. */
+  config: PublicKey;
+  /** Executor (signer) for the flash_arb instruction. */
+  executor: PublicKey;
+  /** Venue/custom instructions sandwiched between borrow and payback
+   *  (e.g. Orca swap instructions from buildOrcaSwapInstruction). */
+  customInstructions?: TransactionInstruction[];
+}
+
+export type FlashArbLiveBracketResult =
+  | {
+      ok: true;
+      gate: Extract<FlashArbGateVerdict, { ok: true }>;
+      flashArbInstruction: TransactionInstruction;
+      bracket: import("./solana-jupiter-lend").FlashLoanBracket | import("./solana-marginfi").MarginfiFlashLoanBracket | import("./solana-solend").SolendFlashLoanBracket;
+      kind: "jupiter-lend" | "marginfi" | "solend";
+      /** On-chain flash_arb still refuses (FlashArbNotEnabled) until audit. */
+      onChainStatus: "disabled";
+    }
+  | { ok: false; reason: string; message: string };
+
+/**
+ * Wire the off-chain gate + flash_arb instruction + lender dispatcher into a
+ * single live-path entry point. Runs `flashArbGate` first; on pass, encodes
+ * the `flash_arb` instruction and composes the lender bracket (borrow →
+ * [flash_arb, ...venue swaps] → payback). Returns the unsigned bracket;
+ * never signs or broadcasts. On-chain execution remains disabled
+ * (FlashArbNotEnabled) until audit.
+ */
+export async function buildFlashArbLiveBracket(
+  params: FlashArbLiveBracketParams,
+): Promise<FlashArbLiveBracketResult> {
+  const gateResult = flashArbGate(params.gate);
+  if (!gateResult.ok) {
+    return { ok: false, reason: gateResult.reason, message: gateResult.message };
+  }
+
+  const flashArbIx = buildFlashArbInstruction(params.config, params.executor);
+  const custom = [flashArbIx, ...(params.customInstructions ?? [])];
+
+  const dispatch = buildBracketForLender({
+    lender: params.lender,
+    jupiterAccounts: params.jupiterAccounts,
+    marginfiAccounts: params.marginfiAccounts,
+    solendAccounts: params.solendAccounts,
+    borrowAmount: params.borrowAmount,
+    repayAmount: params.repayAmount,
+    feeAmount: params.feeAmount,
+    customInstructions: custom,
+  });
+  if (!dispatch.ok) {
+    return { ok: false, reason: dispatch.reason, message: dispatch.message };
+  }
+
+  const kind = dispatch.kind;
+  return {
+    ok: true,
+    gate: gateResult,
+    flashArbInstruction: flashArbIx,
+    bracket: dispatch.bracket,
+    kind,
+    onChainStatus: "disabled",
+  };
+}
+
 /** Pinned program id the flash_arb instruction targets (from sol-rail-gate). */
 export { SOL_PROGRAM_ID_PIN as FLASH_ARB_PROGRAM_ID_PIN } from "./sol-rail-gate";
