@@ -52,6 +52,7 @@ import {
   type SolExecutionRail,
   type SolWalletRole,
 } from "@/lib/solana-policy";
+import { SOL_PROGRAM_ID_PIN } from "@/lib/sol-rail-gate";
 import { SOL_MAX_LOAN_CAP, SOL_MIN_LOAN } from "@/lib/flashbolt";
 import type { SolTelecopierRoute } from "@/lib/solana-routes";
 import { cn } from "@/lib/utils";
@@ -243,6 +244,47 @@ export default function SolScanner() {
       // reach a wallet prompt (paper mode credits locally).
       if (mode === "live" && rail === "solcontract") {
         setExecutedIds((prev) => new Set(prev).add(r.id));
+        // Wire the flash-arb live bracket (gate + flash_arb instruction +
+        // lender dispatcher) into the scanner: attempt to build the unsigned
+        // bracket honestly. On-chain stays disabled (FlashArbNotEnabled) until
+        // audit, so this reports the real reason (gate / missing accounts)
+        // instead of fabricating a contract call or falling through to Jupiter.
+        let reason = railVerdict.ok
+          ? "The rail is authorized, but no flash-arb bracket could be built — no contract call is fabricated and no Jupiter swap runs under a contract label. Switch to the Jupiter rail to trade."
+          : railVerdict.message;
+        try {
+          const { buildFlashArbExecutionBracket } = await import("@/lib/solana-live-execution");
+          const { PublicKey } = await import("@solana/web3.js");
+          const loanLamports = Math.max(1, Math.floor((r.loanSizeSol ?? r.loanSizeBnb) * LAMPORTS_SOL));
+          const bracket = await buildFlashArbExecutionBracket({
+            gate: {
+              railSettings: {
+                rail,
+                cluster: solCluster,
+                programId: state?.solContractProgramId ?? "",
+                authorized: state?.solContractAuthorized ?? false,
+                auditApproved: state?.solAuditApproved ?? false,
+              },
+              engine: "solcontract",
+              cluster: solCluster,
+              loanLamports,
+              quotedNetLamports: Math.round((r.profitPct / 100) * loanLamports),
+              minProfitPct: minProfit,
+              expectedGenesis,
+              observedGenesis: expectedGenesis,
+            },
+            lender: r.lender,
+            borrowAmount: BigInt(loanLamports),
+            repayAmount: BigInt(loanLamports),
+            feeAmount: 0n,
+            config: new PublicKey(state?.solContractProgramId || SOL_PROGRAM_ID_PIN),
+            executor: new PublicKey(state?.solContractProgramId || SOL_PROGRAM_ID_PIN),
+          });
+          if (!bracket.ok) reason = bracket.message;
+          else reason = `Unsigned flash-arb bracket built (${bracket.kind}). On-chain execution remains disabled (FlashArbNotEnabled) until audit.`;
+        } catch (e) {
+          reason = e instanceof Error ? e.message : reason;
+        }
         await recordRef.current({
           label: r.legs.join(" → "),
           profitPct: r.profitPct,
@@ -254,11 +296,7 @@ export default function SolScanner() {
           nativeSymbol: "SOL",
           relay: "rail:solcontract",
         });
-        toast.error("solcontract rail cannot execute yet", {
-          description: railVerdict.ok
-            ? "The rail is authorized, but the engine has no flash_arb instruction builder yet — no contract call is fabricated and no Jupiter swap runs under a contract label. Switch to the Jupiter rail to trade."
-            : railVerdict.message,
-        });
+        toast.error("solcontract rail cannot execute yet", { description: reason });
         return;
       }
       if (mode === "live" && !railVerdict.ok) {

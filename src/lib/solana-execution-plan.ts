@@ -228,9 +228,10 @@ export const FLASH_ARB_STEPS: SolPlanStep[] = [
   {
     id: "raydium",
     title: "Raydium venue adapter",
-    detail: "Second venue, added only after the Orca path is proven end to end.",
-    status: "pending",
-    evidence: "rounded decision, 2026-11-21",
+    detail:
+      "Second venue adapter: pool discovery + price quoting via Raydium's public REST API (api-v3.raydium.io), plus program ids (AMM v4 + CPMM). Swap-instruction building is honestly not-implemented until the Raydium Trade API/SDK is wired — no instructions are fabricated.",
+    status: "next",
+    evidence: "src/lib/solana-raydium.ts · api-v3.raydium.io/pools/info/list",
   },
   {
     id: "audit",
