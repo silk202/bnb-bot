@@ -1531,3 +1531,17 @@ export async function executeLiveArb(opts: {
 }
 
 export { LAMPORTS_PER_SOL };
+
+// ---------------------------------------------------------------------------
+// Flash-arb bracket entry point — the execution layer's caller for the
+// off-chain live bracket composer (gate + flash_arb instruction + lender
+// dispatcher). On-chain execution stays disabled (FlashArbNotEnabled) until
+// audit; this only builds the unsigned bracket. Nothing is signed or
+// broadcast here.
+// ---------------------------------------------------------------------------
+export async function buildFlashArbExecutionBracket(
+  params: import("./solana-flash-arb").FlashArbLiveBracketParams,
+): Promise<import("./solana-flash-arb").FlashArbLiveBracketResult> {
+  const { buildFlashArbLiveBracket } = await import("./solana-flash-arb");
+  return buildFlashArbLiveBracket(params);
+}

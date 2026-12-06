@@ -36,6 +36,9 @@ import { PublicKey, TransactionInstruction } from "@solana/web3.js";
 import { Buffer } from "buffer";
 import { FLASHBOLT_PROGRAM_ID } from "./solana-execution-plan";
 import { buildBracketForLender } from "./solana-lender-dispatch";
+import type { FlashLoanAccounts } from "./solana-jupiter-lend";
+import type { MarginfiFlashLoanAccounts } from "./solana-marginfi";
+import type { SolendFlashLoanAccounts } from "./solana-solend";
 
 /**
  * Vault minimum clip for a flash-arb route, in lamports (1 SOL).
@@ -177,10 +180,6 @@ export { buildBracketForLender as wireLenderBuilder } from "./solana-lender-disp
 // ---------------------------------------------------------------------------
 // Live path wiring — compose a full flash-arb bracket end to end
 // ---------------------------------------------------------------------------
-
-import type { FlashLoanAccounts } from "./solana-jupiter-lend";
-import type { MarginfiFlashLoanAccounts } from "./solana-marginfi";
-import type { SolendFlashLoanAccounts } from "./solana-solend";
 
 export interface FlashArbLiveBracketParams {
   /** Off-chain gate input (rail/cluster/vault-min/profit). */
