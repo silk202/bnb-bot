@@ -3438,12 +3438,29 @@ export const handleUpdate = internalAction({
           deployments,
           connectedWallets: st.connectedWallets.length,
           importedWallets: st.evmImportedWallets?.length ?? 0,
+          sol: {
+            rail: (st.solExecutionRail ?? "jupiter") as "jupiter" | "solcontract",
+            programId: st.solContractProgramId ?? null,
+            authorized: st.solContractAuthorized ?? false,
+            auditApproved: st.solAuditApproved ?? false,
+          },
         });
         await reply(m.text, m.keyboard);
         return done("deploy");
       }
 
       case "settings": {
+        if (cmd.chain === "trade") {
+          const overview = await ctx.runQuery(internal.trade.botTradeOverview, {});
+          if (!overview) {
+            await reply("⚙️ No Trade settings yet — open the Trade terminal once to initialize.");
+            return done("settings-trade-no-account");
+          }
+          const prices = await readPrices(ctx);
+          const m = tradeMessage(overview.balances, overview.earn, prices);
+          await reply(`⚙️ **Trade settings**\n\n${m.text}`, m.keyboard);
+          return done("settings-trade");
+        }
         const st = await ctx.runQuery(internal.terminal.botGetState, {});
         if (!st) {
           await reply("⚙️ No terminal state yet — open a terminal once to initialize.");

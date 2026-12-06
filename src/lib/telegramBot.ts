@@ -2300,7 +2300,7 @@ export type BotCommand =
   | { kind: "earn" }
   | { kind: "claim" }
   | { kind: "deploy" }
-  | { kind: "settings" }
+  | { kind: "settings"; chain?: "trade" }
   | { kind: "amount" }
   | { kind: "balance" }
   | { kind: "withdraw" }
@@ -2391,7 +2391,10 @@ export function parseBotCommand(text: string | null): BotCommand {
     case "earn": return { kind: "earn" };
     case "claim": return { kind: "claim" };
     case "deploy": return { kind: "deploy" };
-    case "settings": return { kind: "settings" };
+    case "settings": {
+      const f = t.slice(1 + name.length).trim().toLowerCase().replace(/^@/, "");
+      return { kind: "settings", chain: f === "trade" ? "trade" : undefined };
+    }
     case "amount": return { kind: "amount" };
     case "balance": return { kind: "balance" };
     case "withdraw": return { kind: "withdraw" };
@@ -2556,6 +2559,12 @@ export function deployMessage(input: {
   deployments: Array<{ chain: string; contract: string; signer?: string | null; relay?: string | null }>;
   connectedWallets: number;
   importedWallets: number;
+  sol?: {
+    rail: "jupiter" | "solcontract";
+    programId: string | null;
+    authorized: boolean;
+    auditApproved: boolean;
+  };
 }): { text: string; keyboard: TgKeyboard } {
   const armed = Boolean(input.contract);
   const ready = armed && (input.connectedWallets > 0 || input.importedWallets > 0);
@@ -2568,6 +2577,16 @@ export function deployMessage(input: {
       `• Router: ${input.router ? `\`${input.router}\`` : "default"}`,
       `• Signing wallets: ${input.connectedWallets} connected · ${input.importedWallets} imported`,
       `• Live execution: ${ready ? "🟢 READY — contract + wallet armed" : armed ? "🟠 contract armed, no wallet connected" : "🟠 not armed — deploy from the app's Contract page"}`,
+      ...(input.sol
+        ? [
+            "",
+            "**SOL FlashBolt rail**",
+            `• Rail: ${input.sol.rail === "jupiter" ? "Jupiter swaps (live)" : "solcontract (FlashboltSolana)"}`,
+            `• Program: ${input.sol.programId ? `\`${input.sol.programId}\`` : "not deployed"}`,
+            `• Authorized: ${input.sol.authorized ? "✅" : "❌"} · Audit: ${input.sol.auditApproved ? "✅" : "❌ (required on mainnet)"}`,
+            `• Vault minimum clip: 0.05 SOL · Jupiter rail always available as fallback`,
+          ]
+        : []),
       "",
       "**Per-chain deployments**",
       ...(input.deployments.length
