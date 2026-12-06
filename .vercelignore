@@ -12,3 +12,4 @@ node_modules
 reports
 backups
 artifacts
+!scripts/build-overlay.mjs
