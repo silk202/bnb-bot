@@ -29,16 +29,17 @@ describe("FlashboltSolana IDL wiring", () => {
     expect(FLASHBOLT_IDL_META.version).toBe("0.1.0");
   });
 
-  test("declares the six configuration instructions and no execution one", () => {
+  test("declares the configuration instructions plus flash_arb", () => {
     expect(FLASHBOLT_INSTRUCTION_NAMES).toEqual([
       "accept_admin",
+      "flash_arb",
       "initialize_config",
       "pause_program",
       "propose_admin",
       "unpause_program",
       "update_authorities",
     ]);
-    expect(FLASH_ARB_IN_IDL).toBe(false);
+    expect(FLASH_ARB_IN_IDL).toBe(true);
   });
 
   test("every instruction carries its accounts, and arguments are flattened", () => {
@@ -61,7 +62,7 @@ describe("FlashboltSolana IDL wiring", () => {
   });
 
   test("error codes are contiguous from 6000", () => {
-    expect(FLASHBOLT_ERRORS.length).toBe(10);
+    expect(FLASHBOLT_ERRORS.length).toBe(11);
     expect(FLASHBOLT_ERRORS[0]).toEqual({ code: 6000, name: "UnauthorizedAdmin" });
     expect(FLASHBOLT_ERRORS.map((e) => e.code)).toEqual(
       FLASHBOLT_ERRORS.map((_, i) => 6000 + i),

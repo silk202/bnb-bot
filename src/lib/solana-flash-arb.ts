@@ -18,7 +18,6 @@
  */
 
 import {
-  SOL_VAULT_MIN_SWAP_LAMPORTS,
   clusterPinVerdict,
   profitFloorVerdict,
   solProfitFloorLamports,
@@ -34,8 +33,15 @@ import {
 } from "./sol-rail-gate";
 import { LAMPORTS_PER_SOL } from "./solana-jito";
 
-/** Vault minimum clip for a flash-arb route, in lamports (0.05 SOL). */
-export const FLASH_ARB_VAULT_MIN_LAMPORTS = SOL_VAULT_MIN_SWAP_LAMPORTS;
+/**
+ * Vault minimum clip for a flash-arb route, in lamports (1 SOL).
+ *
+ * Deliberately separate from the Jupiter rail's 0.05 SOL floor: a flash
+ * arbitrage borrows at least 1 SOL from a real-time dynamic lender, so a
+ * clip below that is not an arbitrage. The Jupiter swap rail keeps its own
+ * 0.05 SOL vault minimum and must never be gated by this value.
+ */
+export const FLASH_ARB_VAULT_MIN_LAMPORTS = 1_000_000_000;
 
 /** Lamports per SOL (re-exported for callers that format SOL). */
 export const LAMPORTS_PER_SOL_FLASH_ARB = LAMPORTS_PER_SOL;

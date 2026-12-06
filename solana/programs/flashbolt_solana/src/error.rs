@@ -36,4 +36,7 @@ pub enum FlashboltError {
 
     #[msg("Only the nominated admin may accept the transfer.")]
     UnauthorizedPendingAdmin,
+
+    #[msg("Flash arbitrage execution is not enabled on this build.")]
+    FlashArbNotEnabled,
 }

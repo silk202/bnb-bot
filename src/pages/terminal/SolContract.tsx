@@ -73,7 +73,7 @@ export default function SolContract() {
       desc: FLASH_ARB_IN_IDL
         ? `IDL v${FLASHBOLT_IDL_META.version} at ${FLASHBOLT_PROGRAM_ID} declares flash_arb alongside ${FLASHBOLT_INSTRUCTION_NAMES.length - 1} configuration instructions.`
         : `IDL v${FLASHBOLT_IDL_META.version} at ${FLASHBOLT_PROGRAM_ID} declares ${FLASHBOLT_INSTRUCTION_NAMES.length} configuration instructions (${FLASHBOLT_INSTRUCTION_NAMES.join(", ")}). flash_arb is not in it yet, so the rail refuses instead of falling through to Jupiter.`,
-      done: false,
+      done: FLASH_ARB_IN_IDL,
       href: "/sol-terminal/strategy",
     },
     {

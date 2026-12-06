@@ -18,28 +18,30 @@ use serde_json::{json, Value};
 /// Instruction surface of this build, with each handler's argument names in
 /// declaration order. An added or removed instruction must change this list
 /// **and** regenerate the IDL; the test then proves the two agree.
-const INSTRUCTIONS: [(&str, &[&str]); 6] = [
-    ("initialize_config", &["executor", "pause_authority"]),
-    ("update_authorities", &["executor", "pause_authority"]),
-    ("propose_admin", &["new_admin"]),
+const INSTRUCTIONS: [(&str, &[&str]); 7] = [
     ("accept_admin", &[]),
+    ("flash_arb", &[]),
+    ("initialize_config", &["executor", "pause_authority"]),
     ("pause_program", &[]),
+    ("propose_admin", &["new_admin"]),
     ("unpause_program", &[]),
+    ("update_authorities", &["executor", "pause_authority"]),
 ];
 
 /// (instruction, the only account that may sign).
-const SIGNERS: [(&str, &str); 6] = [
-    ("initialize_config", "admin"),
-    ("update_authorities", "admin"),
-    ("propose_admin", "admin"),
+const SIGNERS: [(&str, &str); 7] = [
     ("accept_admin", "pending_admin"),
+    ("flash_arb", "executor"),
+    ("initialize_config", "admin"),
     ("pause_program", "authority"),
+    ("propose_admin", "admin"),
     ("unpause_program", "admin"),
+    ("update_authorities", "admin"),
 ];
 
 /// `FlashboltError` variants, in declaration order — Anchor numbers them from
 /// 6000 in that order, and the numbers are the external contract.
-const ERRORS: [FlashboltError; 10] = [
+const ERRORS: [FlashboltError; 11] = [
     FlashboltError::UnauthorizedAdmin,
     FlashboltError::UnauthorizedPauseAuthority,
     FlashboltError::ProgramPaused,
@@ -50,6 +52,7 @@ const ERRORS: [FlashboltError; 10] = [
     FlashboltError::UnsupportedConfigVersion,
     FlashboltError::NoPendingAdmin,
     FlashboltError::UnauthorizedPendingAdmin,
+    FlashboltError::FlashArbNotEnabled,
 ];
 
 /// Every event the program declares, in `state.rs` order. The IDL list is

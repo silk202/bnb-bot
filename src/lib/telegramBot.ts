@@ -2584,7 +2584,8 @@ export function deployMessage(input: {
             `• Rail: ${input.sol.rail === "jupiter" ? "Jupiter swaps (live)" : "solcontract (FlashboltSolana)"}`,
             `• Program: ${input.sol.programId ? `\`${input.sol.programId}\`` : "not deployed"}`,
             `• Authorized: ${input.sol.authorized ? "✅" : "❌"} · Audit: ${input.sol.auditApproved ? "✅" : "❌ (required on mainnet)"}`,
-            `• Vault minimum clip: 0.05 SOL · Jupiter rail always available as fallback`,
+            `• Jupiter rail vault minimum: 0.05 SOL (always available fallback)`,
+            `• Flash-arb rail minimum: 1.00 SOL flash loan · dynamic lender rotation (lowest fee first)`,
           ]
         : []),
       "",

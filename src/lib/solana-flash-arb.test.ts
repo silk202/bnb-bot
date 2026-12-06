@@ -72,17 +72,17 @@ describe("flashArbGate", () => {
       railSettings: RAIL,
       engine: "solcontract",
       cluster: "mainnet",
-      loanLamports: 100_000_000,
+      loanLamports: 1_000_000_000,
       quotedNetLamports: 5_000_000,
       minProfitPct: 0,
       expectedGenesis: "5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d",
       observedGenesis: "5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d",
     });
     expect(r.ok).toBe(true);
-    if (r.ok) expect(r.loanLamports).toBe(100_000_000);
+    if (r.ok) expect(r.loanLamports).toBe(1_000_000_000);
   });
 
-  test("vault min is 0.05 SOL", () => {
-    expect(FLASH_ARB_VAULT_MIN_LAMPORTS).toBe(50_000_000);
+  test("vault min is 1 SOL", () => {
+    expect(FLASH_ARB_VAULT_MIN_LAMPORTS).toBe(1_000_000_000);
   });
 });

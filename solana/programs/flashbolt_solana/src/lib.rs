@@ -27,8 +27,8 @@ pub mod instructions;
 pub mod state;
 
 use instructions::{
-    AcceptAdmin, InitializeConfig, PauseProgram, ProposeAdmin, UnpauseProgram,
-    UpdateAuthorities,
+    AcceptAdmin, FlashArb, InitializeConfig, PauseProgram, ProposeAdmin,
+    UnpauseProgram, UpdateAuthorities,
 };
 
 // `#[program]` emits `use crate::__client_accounts_<ix>::…` for every handler.
@@ -38,6 +38,7 @@ use instructions::{
 pub(crate) use instructions::admin_transfer::{
     __client_accounts_accept_admin, __client_accounts_propose_admin,
 };
+pub(crate) use instructions::flash_arb::__client_accounts_flash_arb;
 pub(crate) use instructions::initialize_config::__client_accounts_initialize_config;
 pub(crate) use instructions::pause::{
     __client_accounts_pause_program, __client_accounts_unpause_program,
@@ -49,6 +50,8 @@ pub(crate) use instructions::update_authorities::__client_accounts_update_author
 pub(crate) use instructions::admin_transfer::{
     __cpi_client_accounts_accept_admin, __cpi_client_accounts_propose_admin,
 };
+#[cfg(feature = "cpi")]
+pub(crate) use instructions::flash_arb::__cpi_client_accounts_flash_arb;
 #[cfg(feature = "cpi")]
 pub(crate) use instructions::initialize_config::__cpi_client_accounts_initialize_config;
 #[cfg(feature = "cpi")]
@@ -114,5 +117,10 @@ pub mod flashbolt_solana {
     /// Lift the pause. Only the admin may call this.
     pub fn unpause_program(ctx: Context<UnpauseProgram>) -> Result<()> {
         instructions::pause::unpause(ctx)
+    }
+
+    /// Flash arbitrage execution entry point (gated — refuses until audit).
+    pub fn flash_arb(ctx: Context<FlashArb>) -> Result<()> {
+        instructions::flash_arb::handle(ctx)
     }
 }

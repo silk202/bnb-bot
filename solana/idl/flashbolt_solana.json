@@ -64,6 +64,64 @@
       "args": []
     },
     {
+      "name": "flash_arb",
+      "docs": [
+        "Flash arbitrage execution entry point (gated — refuses until audit)."
+      ],
+      "discriminator": [
+        72,
+        150,
+        114,
+        218,
+        69,
+        25,
+        122,
+        9
+      ],
+      "accounts": [
+        {
+          "name": "config",
+          "docs": [
+            "Singleton configuration registry. Must exist and be readable."
+          ],
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  102,
+                  108,
+                  97,
+                  115,
+                  104,
+                  98,
+                  111,
+                  108,
+                  116,
+                  95,
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "executor",
+          "docs": [
+            "The authorized executor. Must sign; checked against `config.executor`."
+          ],
+          "signer": true
+        }
+      ],
+      "args": []
+    },
+    {
       "name": "initialize_config",
       "docs": [
         "Create the singleton configuration registry.",
@@ -524,6 +582,11 @@
       "code": 6009,
       "name": "UnauthorizedPendingAdmin",
       "msg": "Only the nominated admin may accept the transfer."
+    },
+    {
+      "code": 6010,
+      "name": "FlashArbNotEnabled",
+      "msg": "Flash arbitrage execution is not enabled on this build."
     }
   ],
   "types": [
