@@ -2564,6 +2564,10 @@ export function deployMessage(input: {
     programId: string | null;
     authorized: boolean;
     auditApproved: boolean;
+    // Lender account config status (MarginFi v2 + Solend). Jupiter Lend
+    // derives every account from seeds and needs no config.
+    marginfiConfigured: boolean;
+    solendConfigured: boolean;
   };
 }): { text: string; keyboard: TgKeyboard } {
   const armed = Boolean(input.contract);
@@ -2587,6 +2591,7 @@ export function deployMessage(input: {
             `• Jupiter rail vault minimum: 0.05 SOL (always available fallback)`,
             `• Flash-arb rail minimum: 1.00 SOL flash loan · dynamic lender rotation (lowest fee first, executable-checked)`,
             `• Builder status: Jupiter Lend (0%, signer ATA probed) · MarginFi (0%) · Solend (0.3% documented)`,
+            `• Lender accounts: MarginFi ${input.sol.marginfiConfigured ? "✅ configured" : "❌ not configured"} · Solend ${input.sol.solendConfigured ? "✅ configured" : "❌ not configured"} (Jupiter Lend derives from seeds)`,
           ]
         : []),
       "",

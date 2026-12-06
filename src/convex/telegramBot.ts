@@ -3443,6 +3443,14 @@ export const handleUpdate = internalAction({
             programId: st.solContractProgramId ?? null,
             authorized: st.solContractAuthorized ?? false,
             auditApproved: st.solAuditApproved ?? false,
+            marginfiConfigured: Boolean(st.solMarginfiAccount && st.solMarginfiGroup),
+            solendConfigured: Boolean(
+              st.solSolendReserve &&
+                st.solSolendLendingMarket &&
+                st.solSolendUserTokenAccount &&
+                st.solSolendReserveLiquiditySupply &&
+                st.solSolendFeeReceiver,
+            ),
           },
         });
         await reply(m.text, m.keyboard);
