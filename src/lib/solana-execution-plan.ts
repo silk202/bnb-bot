@@ -205,17 +205,17 @@ export const FLASH_ARB_STEPS: SolPlanStep[] = [
     id: "flash-arb",
     title: "flash_arb instruction",
     detail:
-      "Verify the borrow by balance delta, run the venue legs, measure profit as post − pre − owed and leave the principal in the account the payback debits.",
-    status: "pending",
-    evidence: `not in the IDL${FLASH_ARB_IN_IDL ? " (was expected to be absent — check the adapter)" : ""}`,
+      "On-chain entry point gated behind FlashArbNotEnabled until audit; off-chain gate (flashArbGate) runs rail/cluster/vault-min/profit checks and reports ready-to-encode.",
+    status: "done",
+    evidence: `in IDL as of ${FLASHBOLT_IDL_META.version} · src/lib/solana-flash-arb.ts`,
   },
   {
     id: "lender-adapter",
     title: "Jupiter Lend borrow/payback builder",
     detail:
-      "Borrow and payback are top-level instructions around our CPI, so the engine composes the transaction; the program never CPIs the lender.",
-    status: "pending",
-    evidence: "JUPITER_LEND.mainnet + shape: bracketed",
+      "Bracketed transaction builder: flashloan_borrow(amount) → custom legs → flashloan_payback(amount+fee). Discriminators + account layout taken from the verified Jupiter Lend IDL v0.1.4. Liquidity-side account derivation (reserves/position/vault/rate_model) is the remaining piece.",
+    status: "next",
+    evidence: "src/lib/solana-jupiter-lend.ts · IDL jupgfSgfuAXv4B6R2Uxu85Z1qdzgju79s6MfZekN6XS",
   },
   {
     id: "orca",

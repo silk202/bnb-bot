@@ -102,7 +102,7 @@ describe("engine plans", () => {
     const blocked = FLASH_ARB_STEPS.filter((s) => s.status === "blocked").map((s) => s.id);
     expect(blocked).toContain("lender-devnet");
     expect(blocked).toContain("audit");
-    expect(FLASH_ARB_STEPS.find((s) => s.id === "flash-arb")?.status).toBe("pending");
+    expect(FLASH_ARB_STEPS.find((s) => s.id === "flash-arb")?.status).toBe("done");
   });
 
   test("both engines are presented with a status label for every step", () => {
