@@ -295,7 +295,7 @@ export function deriveFlashloanAdminPda(): PublicKey {
  * by the 8-byte account discriminator.
  */
 export async function fetchFlashLoanAccounts(
-  connection: { getAccountInfo: (pk: PublicKey) => Promise<{ data: Buffer | Uint8Array } | null> },
+  connection: { getAccountInfo: (pk: PublicKey) => Promise<{ data: Buffer | Uint8Array; executable?: boolean } | null> },
   mint: PublicKey,
   signer: PublicKey,
 ): Promise<FlashLoanFetchResult> {
@@ -304,11 +304,11 @@ export async function fetchFlashLoanAccounts(
 
   // 1. Program must exist and be executable.
   const programInfo = await connection.getAccountInfo(programId);
-  if (!programInfo) {
+  if (!programInfo || programInfo.executable !== true) {
     return {
       ok: false,
       reason: "program-absent",
-      message: `Jupiter Lend flashloan program ${JUPITER_LEND_FLASHLOAN_PROGRAM_ID} is not deployed on this cluster. Flashloan bracket cannot be assembled.`,
+      message: `Jupiter Lend flashloan program ${JUPITER_LEND_FLASHLOAN_PROGRAM_ID} is not deployed/executable on this cluster. Flashloan bracket cannot be assembled.`,
     };
   }
 
@@ -376,17 +376,23 @@ export async function fetchFlashLoanAccounts(
     assocProgram,
   );
 
-  // 5. Verify the derived accounts actually exist on this cluster. Report
+  // 5. Signer's borrow token account (ATA for mint/signer).
+  const [signerBorrowTokenAccount] = PublicKey.findProgramAddressSync(
+    [signer.toBuffer(), tokenProgram.toBuffer(), mint.toBuffer()],
+    assocProgram,
+  );
+
+  // 6. Verify the derived accounts actually exist on this cluster. Report
   //    the first missing one honestly instead of building a bracket that
-  //    reverts on-chain. The borrow position is init_if_needed by the
-  //    liquidity program during operate, but pre_operate requires it to be
-  //    present, so we require it here too.
+  //    reverts on-chain. Includes the signer's borrow ATA so a missing ATA
+  //    is reported instead of being silently assumed present.
   const derived: { name: string; pk: PublicKey }[] = [
     { name: "liquidity", pk: liquidity },
     { name: "reserve (flashloanTokenReservesLiquidity)", pk: flashloanTokenReservesLiquidity },
     { name: "rate_model", pk: rateModel },
     { name: "user_borrow_position (flashloanBorrowPositionOnLiquidity)", pk: flashloanBorrowPositionOnLiquidity },
     { name: "vault", pk: vault },
+    { name: "signer borrow token account", pk: signerBorrowTokenAccount },
   ];
   for (const d of derived) {
     const info = await connection.getAccountInfo(d.pk);
@@ -398,12 +404,6 @@ export async function fetchFlashLoanAccounts(
       };
     }
   }
-
-  // 6. Signer's borrow token account (ATA for mint/signer).
-  const [signerBorrowTokenAccount] = PublicKey.findProgramAddressSync(
-    [signer.toBuffer(), tokenProgram.toBuffer(), mint.toBuffer()],
-    assocProgram,
-  );
 
   return {
     ok: true,
@@ -429,6 +429,29 @@ export async function fetchFlashLoanAccounts(
 
 /** WSOL mint — the asset SOL flash loans borrow. */
 export const WSOL_MINT = "So11111111111111111111111111111111111111112";
+
+/**
+ * Derive the liquidity-layer borrow position PDA for a given mint + flashloan
+ * admin. Verified to exist on mainnet for the WSOL mint + flashloan admin
+ * (BZZKgXxhxVkzx3NN8RfBPwU7ZmnQbDtp3ezcsXbiALL6). The liquidity program
+ * does NOT init this account during operate, so callers must ensure it
+ * pre-exists before assembling a bracket.
+ */
+export function deriveBorrowPositionPda(
+  mint: PublicKey,
+  flashloanAdmin: PublicKey = deriveFlashloanAdminPda(),
+): PublicKey {
+  const lp = new PublicKey(JUPITER_LEND_LIQUIDITY_PROGRAM_ID);
+  const [pda] = PublicKey.findProgramAddressSync(
+    [Buffer.from("user_borrow_position", "utf8"), mint.toBuffer(), flashloanAdmin.toBuffer()],
+    lp,
+  );
+  return pda;
+}
+
+/** Verified mainnet borrow position PDA for the flashloan admin + WSOL. */
+export const JUPITER_LEND_WSOL_BORROW_POSITION_PDA =
+  "BZZKgXxhxVkzx3NN8RfBPwU7ZmnQbDtp3ezcsXbiALL6";
 
 /** Minimum borrow the program accepts (MIN_FLASHLOAN_AMOUNT = 1e3 base units). */
 export const JUPITER_LEND_MIN_BORROW_BASE_UNITS = 1_000;

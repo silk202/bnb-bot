@@ -24,7 +24,20 @@ export interface FlashLender {
 }
 
 /** Minimum flash loan for the flash-arbitrage rail (1 SOL). */
-export const FLASH_ARB_MIN_LOAN_LAMPORTS = 1_000_000_000;
+// Re-exported from solana-flash-arb to keep a single source of truth for the
+// 1 SOL clip (FLASH_ARB_VAULT_MIN_LAMPORTS).
+export { FLASH_ARB_VAULT_MIN_LAMPORTS as FLASH_ARB_MIN_LOAN_LAMPORTS } from "./solana-flash-arb";
+
+/**
+ * Whether a flash-loan bracket builder exists for the given lender name.
+ * Kept for compatibility with callers; all three dynamic lenders now have
+ * builders. Prefer importing the specific builder module directly.
+ */
+export function hasFlashLoanBuilder(name: string): boolean {
+  return (
+    name === "Jupiter Lend" || name === "MarginFi" || name === "Solend"
+  );
+}
 
 /**
  * Dynamic lender set — real Solana flash-loan programs with documented fees.

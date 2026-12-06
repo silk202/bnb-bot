@@ -1,6 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import {
   JUPITER_LEND_FLASHLOAN_PROGRAM_ID,
+  deriveBorrowPositionPda,
+  JUPITER_LEND_WSOL_BORROW_POSITION_PDA,
   FLASHLOAN_BORROW_DISCRIMINATOR,
   FLASHLOAN_PAYBACK_DISCRIMINATOR,
   buildFlashloanBorrowInstruction,
@@ -120,7 +122,7 @@ describe("fetchFlashLoanAccounts", () => {
     const conn = {
       getAccountInfo: async (pk: PublicKey) => {
         if (pk.toBase58() === new (require("@solana/web3.js").PublicKey)(JUPITER_LEND_FLASHLOAN_PROGRAM_ID).toBase58()) {
-          return { data: Buffer.alloc(0) } as any;
+          return { data: Buffer.alloc(0), executable: true } as any;
         }
         return null;
       },
@@ -134,7 +136,7 @@ describe("fetchFlashLoanAccounts", () => {
     const conn = {
       getAccountInfo: async (pk: PublicKey) => {
         if (pk.toBase58() === new (require("@solana/web3.js").PublicKey)(JUPITER_LEND_FLASHLOAN_PROGRAM_ID).toBase58()) {
-          return { data: Buffer.alloc(1) } as any;
+          return { data: Buffer.alloc(1), executable: true } as any;
         }
         if (pk.toBase58() === adminPda.toBase58()) {
           return { data: makeAdminData("11111111111111111111111111111111") } as any;
@@ -152,7 +154,7 @@ describe("fetchFlashLoanAccounts", () => {
     const conn = {
       getAccountInfo: async (pk: PublicKey) => {
         // program + admin + all derived accounts exist
-        return { data: adminData } as any;
+        return { data: adminData, executable: true } as any;
       },
     };
     const r = await fetchFlashLoanAccounts(conn as any, mint, signer);
@@ -172,11 +174,11 @@ describe("fetchFlashLoanAccounts", () => {
     const conn = {
       getAccountInfo: async (pk: PublicKey) => {
         if (pk.toBase58() === new (require("@solana/web3.js").PublicKey)(JUPITER_LEND_FLASHLOAN_PROGRAM_ID).toBase58()) {
-          return { data: Buffer.alloc(1) } as any;
+          return { data: Buffer.alloc(1), executable: true } as any;
         }
         // admin returns data
         if (pk.toBase58() === adminPda.toBase58()) {
-          return { data: adminData } as any;
+          return { data: adminData, executable: true } as any;
         }
         // derived accounts: return null for all (simulate missing)
         return null;
@@ -185,6 +187,19 @@ describe("fetchFlashLoanAccounts", () => {
     const r = await fetchFlashLoanAccounts(conn as any, mint, signer);
     expect(r.ok).toBe(false);
     if (!r.ok) expect(r.reason).toBe("derived-account-absent");
+  });
+});
+
+describe("borrow position PDA", () => {
+  test("derives the verified mainnet borrow position for WSOL + flashloan admin", () => {
+    const pda = deriveBorrowPositionPda(new PublicKey(WSOL_MINT));
+    expect(pda.toBase58()).toBe(JUPITER_LEND_WSOL_BORROW_POSITION_PDA);
+  });
+
+  test("deriveBorrowPositionPda is deterministic", () => {
+    const a = deriveBorrowPositionPda(new PublicKey(WSOL_MINT));
+    const b = deriveBorrowPositionPda(new PublicKey(WSOL_MINT));
+    expect(a.toBase58()).toBe(b.toBase58());
   });
 });
 
