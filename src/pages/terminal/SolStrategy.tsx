@@ -33,6 +33,7 @@ import {
   type SolExecutionRail,
 } from "@/lib/solana-policy";
 import { SOL_DEXES, SOL_FLASH_LENDERS } from "@/lib/solana";
+import { isValidBase58Pubkey } from "@/lib/solana-lender-accounts";
 import { SOL_MAX_LOAN_CAP, SOL_MIN_LOAN } from "@/lib/flashbolt";
 import { cn } from "@/lib/utils";
 import {
@@ -190,6 +191,31 @@ export default function SolStrategy() {
   const stepStr = (v: number): string => String(Number(v.toFixed(4)));
 
   const handleSave = async () => {
+    // Validate every base58 account input before persisting — malformed
+    // addresses must never reach the scanner or the RPC fetchers.
+    const oracles = marginfiOracles
+      .split(/[\s,]+/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const checks: Array<[string, string]> = [
+      ["MarginFi account", marginfiAccount],
+      ["MarginFi group", marginfiGroup],
+      ...oracles.map((o, i) => [`MarginFi oracle ${i + 1}`, o] as [string, string]),
+      ["Solend reserve", solendReserve],
+      ["Solend lending market", solendLendingMarket],
+      ["Solend user token account", solendUserTokenAccount],
+      ["Solend reserve liquidity supply", solendReserveLiquiditySupply],
+      ["Solend fee receiver", solendFeeReceiver],
+      ["Solend host fee receiver", solendHostFeeReceiver],
+    ];
+    for (const [label, value] of checks) {
+      if (value.trim() !== "" && !isValidBase58Pubkey(value.trim())) {
+        toast.error("Invalid base58 address", {
+          description: `${label} is not a valid Solana public key.`,
+        });
+        return;
+      }
+    }
     setSaving(true);
     try {
       await setSettings({

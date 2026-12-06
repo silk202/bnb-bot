@@ -2753,6 +2753,31 @@ export const setSettings = mutation({
       solAuditApproved: args.solAuditApproved,
     });
     if (railWrite.error) throw new Error(railWrite.error);
+    // Validate SOL flash-arb lender account inputs (base58 pubkeys) when
+    // supplied. Empty/absent means "not configured" and is allowed.
+    const b58 = /^[123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz]{32,44}$/;
+    const b58Fields = [
+      args.solMarginfiAccount,
+      args.solMarginfiGroup,
+      args.solSolendReserve,
+      args.solSolendLendingMarket,
+      args.solSolendUserTokenAccount,
+      args.solSolendReserveLiquiditySupply,
+      args.solSolendFeeReceiver,
+      args.solSolendHostFeeReceiver,
+    ];
+    for (const f of b58Fields) {
+      if (typeof f === "string" && f.trim() !== "" && !b58.test(f.trim())) {
+        throw new Error("Invalid base58 Solana public key in lender account config.");
+      }
+    }
+    if (Array.isArray(args.solMarginfiOracles)) {
+      for (const o of args.solMarginfiOracles) {
+        if (typeof o === "string" && o.trim() !== "" && !b58.test(o.trim())) {
+          throw new Error("Invalid base58 Solana public key in lender oracle list.");
+        }
+      }
+    }
     if (Object.keys(patch).length > 0) {
       await ctx.db.patch(state._id, patch);
     }

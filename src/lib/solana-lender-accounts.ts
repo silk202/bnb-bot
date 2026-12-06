@@ -56,6 +56,24 @@ export type LenderAccountFetchResult =
     }
   | { ok: false; reason: string; message: string };
 
+/**
+ * Validate that `value` is a base58-encoded Solana public key (32 bytes).
+ * Used by the Strategy UI and the scanner to reject malformed inputs before
+ * any RPC call. Returns false for empty/whitespace (callers treat empty as
+ * "not configured", which is allowed).
+ */
+export function isValidBase58Pubkey(value: string): boolean {
+  const trimmed = value.trim();
+  if (trimmed === "") return true; // empty = not configured, allowed
+  try {
+    // PublicKey constructor validates base58 + length (32 bytes).
+    const pk = new PublicKey(trimmed);
+    return pk.toBase58() === trimmed;
+  } catch {
+    return false;
+  }
+}
+
 export async function fetchLenderAccounts(
   params: LenderAccountFetchParams,
 ): Promise<LenderAccountFetchResult> {
