@@ -197,6 +197,37 @@ describe("fetchFlashLoanAccounts", () => {
     expect(r.ok).toBe(false);
     if (!r.ok) expect(r.reason).toBe("derived-account-absent");
   });
+
+  test("returns ok:false admin-malformed when admin data too short", async () => {
+    const conn = {
+      getAccountInfo: async (pk: PublicKey) => {
+        if (pk.toBase58() === new (require("@solana/web3.js").PublicKey)(JUPITER_LEND_FLASHLOAN_PROGRAM_ID).toBase58()) {
+          return { data: Buffer.alloc(1), executable: true } as any;
+        }
+        if (pk.toBase58() === adminPda.toBase58()) {
+          return { data: Buffer.alloc(10), executable: true } as any;
+        }
+        return null;
+      },
+    };
+    const r = await fetchFlashLoanAccounts(conn as any, mint, signer);
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.reason).toBe("admin-malformed");
+  });
+
+  test("returns ok:true and decodes feeBps from admin account", async () => {
+    const adminData = makeAdminData();
+    // write a non-zero fee word
+    adminData.writeUInt16LE(25, 73);
+    const conn = {
+      getAccountInfo: async (pk: PublicKey) => {
+        return { data: pk.toBase58() === adminPda.toBase58() ? adminData : adminData, executable: true } as any;
+      },
+    };
+    const r = await fetchFlashLoanAccounts(conn as any, mint, signer);
+    expect(r.ok).toBe(true);
+    if (r.ok) expect(r.feeBps).toBe(25);
+  });
 });
 
 describe("borrow position PDA", () => {

@@ -11,8 +11,8 @@ describe("Orca Whirlpool adapter", () => {
     expect(ORCA_WHIRLPOOL_PROGRAM_ID).toBe("whirLbMiicVdio4qvUfM5KAg6Ct8VwpYzGff3uctyCc");
   });
 
-  test("buildOrcaSwapInstruction honestly reports not-implemented", () => {
-    const r = buildOrcaSwapInstruction();
+  test("buildOrcaSwapInstruction reports not-implemented without params", async () => {
+    const r = await buildOrcaSwapInstruction();
     expect(r.ok).toBe(false);
     if (!r.ok) expect(r.reason).toBe("not-implemented");
   });

@@ -144,4 +144,34 @@ describe("fetchMarginfiFlashLoanAccounts", () => {
     expect(r.ok).toBe(false);
     if (!r.ok) expect(r.reason).toBe("marginfi-account-absent");
   });
+
+  test("returns ok:false group-absent when group missing", async () => {
+    const conn = {
+      getAccountInfo: async (pk: any) => {
+        if (pk.toBase58() === MARGINFI_V2_PROGRAM_ID) return { data: Buffer.alloc(1), executable: true };
+        if (pk.toBase58() === GROUP.toBase58()) return null;
+        return { data: Buffer.alloc(1), executable: true };
+      },
+    };
+    const r = await fetchMarginfiFlashLoanAccounts({
+      connection: conn as any,
+      marginfiAccount: MARGINFI_ACCOUNT,
+      group: GROUP,
+      authority: AUTHORITY,
+    });
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.reason).toBe("group-absent");
+  });
+
+  test("success returns instructionSysvar", async () => {
+    const conn = { getAccountInfo: async () => ({ data: Buffer.alloc(1), executable: true }) };
+    const r = await fetchMarginfiFlashLoanAccounts({
+      connection: conn as any,
+      marginfiAccount: MARGINFI_ACCOUNT,
+      group: GROUP,
+      authority: AUTHORITY,
+    });
+    expect(r.ok).toBe(true);
+    if (r.ok) expect(r.accounts.instructionSysvar.toBase58()).toBe("Sysvar1nstructions1111111111111111111111111");
+  });
 });

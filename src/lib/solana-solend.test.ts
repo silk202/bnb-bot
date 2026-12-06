@@ -143,6 +143,7 @@ describe("fetchSolendFlashLoanAccounts", () => {
       hostFeeReceiver: HOST_FEE,
     });
     expect(r.ok).toBe(true);
+    if (r.ok) expect(r.feeBps).toBe(30);
   });
 
   test("returns ok:false account-absent when a key account missing", async () => {

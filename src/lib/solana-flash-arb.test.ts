@@ -2,7 +2,12 @@ import { describe, expect, test } from "bun:test";
 import {
   FLASH_ARB_VAULT_MIN_LAMPORTS,
   flashArbGate,
+  buildFlashArbInstruction,
+  wireLenderBuilder,
+  FLASH_ARB_PROGRAM_ID_PIN,
 } from "./solana-flash-arb";
+import { PublicKey } from "@solana/web3.js";
+import { FLASHBOLT_PROGRAM_ID } from "./solana-execution-plan";
 import { SOL_PROGRAM_ID_PIN } from "./sol-rail-gate";
 
 const RAIL = {
@@ -84,5 +89,46 @@ describe("flashArbGate", () => {
 
   test("vault min is 1 SOL", () => {
     expect(FLASH_ARB_VAULT_MIN_LAMPORTS).toBe(1_000_000_000);
+  });
+});
+
+describe("flash_arb instruction builder", () => {
+  test("discriminator matches IDL", () => {
+    const ix = buildFlashArbInstruction(
+      new PublicKey("11111111111111111111111111111111"),
+      new PublicKey("11111111111111111111111111111112"),
+    );
+    expect(Array.from(ix.data)).toEqual([72, 150, 114, 218, 69, 25, 122, 9]);
+  });
+
+  test("program id matches FLASHBOLT_PROGRAM_ID", () => {
+    const ix = buildFlashArbInstruction(
+      new PublicKey("11111111111111111111111111111111"),
+      new PublicKey("11111111111111111111111111111112"),
+    );
+    expect(ix.programId.toBase58()).toBe(FLASHBOLT_PROGRAM_ID);
+  });
+
+  test("has 2 accounts: config (writable) + executor (signer)", () => {
+    const ix = buildFlashArbInstruction(
+      new PublicKey("11111111111111111111111111111111"),
+      new PublicKey("11111111111111111111111111111112"),
+    );
+    expect(ix.keys.length).toBe(2);
+    expect(ix.keys[0].isWritable).toBe(true);
+    expect(ix.keys[0].isSigner).toBe(false);
+    expect(ix.keys[1].isSigner).toBe(true);
+    expect(ix.keys[1].isWritable).toBe(false);
+  });
+
+  test("wireLenderBuilder is an alias for buildBracketForLender", () => {
+    const r1 = wireLenderBuilder({
+      lender: "Nope",
+      borrowAmount: 1n,
+      repayAmount: 1n,
+      feeAmount: 0n,
+      customInstructions: [],
+    });
+    expect(r1.ok).toBe(false);
   });
 });
