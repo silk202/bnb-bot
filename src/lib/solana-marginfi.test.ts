@@ -104,6 +104,18 @@ describe("fetchMarginfiFlashLoanAccounts", () => {
     if (!r.ok) expect(r.reason).toBe("program-absent");
   });
 
+  test("returns ok:false program-absent when program exists but not executable", async () => {
+    const conn = { getAccountInfo: async () => ({ data: Buffer.alloc(1), executable: false }) };
+    const r = await fetchMarginfiFlashLoanAccounts({
+      connection: conn as any,
+      marginfiAccount: MARGINFI_ACCOUNT,
+      group: GROUP,
+      authority: AUTHORITY,
+    });
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.reason).toBe("program-absent");
+  });
+
   test("returns ok:true when accounts exist", async () => {
     const conn = { getAccountInfo: async () => ({ data: Buffer.alloc(1), executable: true }) };
     const r = await fetchMarginfiFlashLoanAccounts({

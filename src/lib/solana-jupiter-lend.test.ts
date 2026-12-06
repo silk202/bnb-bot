@@ -118,6 +118,15 @@ describe("fetchFlashLoanAccounts", () => {
     if (!r.ok) expect(r.reason).toBe("program-absent");
   });
 
+  test("returns ok:false program-absent when program exists but not executable", async () => {
+    const conn = {
+      getAccountInfo: async () => ({ data: Buffer.alloc(1), executable: false }),
+    };
+    const r = await fetchFlashLoanAccounts(conn as any, mint, signer);
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.reason).toBe("program-absent");
+  });
+
   test("returns ok:false admin-absent when admin PDA missing", async () => {
     const conn = {
       getAccountInfo: async (pk: PublicKey) => {

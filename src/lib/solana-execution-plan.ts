@@ -222,8 +222,8 @@ export const FLASH_ARB_STEPS: SolPlanStep[] = [
     title: "Orca Whirlpool venue adapter",
     detail:
       "First swap venue per the provider decision: quote and build both legs against Whirlpool, mainnet pools only until an equivalent exists on devnet.",
-    status: "pending",
-    evidence: "rounded decision, 2026-11-21",
+    status: "next",
+    evidence: "src/lib/solana-orca.ts · pool discovery + quote (swap instruction building pending SDK)",
   },
   {
     id: "raydium",
