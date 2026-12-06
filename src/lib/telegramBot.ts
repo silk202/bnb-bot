@@ -2585,7 +2585,8 @@ export function deployMessage(input: {
             `• Program: ${input.sol.programId ? `\`${input.sol.programId}\`` : "not deployed"}`,
             `• Authorized: ${input.sol.authorized ? "✅" : "❌"} · Audit: ${input.sol.auditApproved ? "✅" : "❌ (required on mainnet)"}`,
             `• Jupiter rail vault minimum: 0.05 SOL (always available fallback)`,
-            `• Flash-arb rail minimum: 1.00 SOL flash loan · dynamic lender rotation (lowest fee first)`,
+            `• Flash-arb rail minimum: 1.00 SOL flash loan · dynamic lender rotation (lowest fee first, executable-checked)`,
+            `• Builder status: Jupiter Lend (0%, signer ATA probed) · MarginFi (0%) · Solend (0.3% documented)`,
           ]
         : []),
       "",

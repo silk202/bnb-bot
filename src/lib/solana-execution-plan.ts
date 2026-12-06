@@ -213,7 +213,7 @@ export const FLASH_ARB_STEPS: SolPlanStep[] = [
     id: "lender-adapter",
     title: "Jupiter Lend borrow/payback builder",
     detail:
-      "Bracketed transaction builder: flashloan_borrow(amount) → custom legs → flashloan_payback(amount+fee). Discriminators + account layout taken from the verified Jupiter Lend IDL v0.1.4. Liquidity-side accounts (liquidity/reserve/rate_model/borrow_position/vault) are now derived from on-chain seeds and verified via getAccountInfo; signer borrow ATA is derived too.",
+      "Bracketed transaction builder: flashloan_borrow(amount) → custom legs → flashloan_payback(amount+fee). Discriminators + account layout taken from the verified Jupiter Lend IDL v0.1.4. Liquidity-side accounts (liquidity/reserve/rate_model/borrow_position/vault) are derived from on-chain seeds and verified via getAccountInfo; signer borrow ATA is derived and probed; lenders are executable-checked (MarginFi 0%, Solend 0.3% documented).",
     status: "done",
     evidence: "src/lib/solana-jupiter-lend.ts · IDL jupgfSgfuAXv4B6R2Uxu85Z1qdzgju79s6MfZekN6XS",
   },
