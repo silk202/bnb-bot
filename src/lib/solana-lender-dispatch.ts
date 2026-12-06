@@ -24,6 +24,7 @@ import {
   type FlashLoanAccounts,
   type FlashLoanBracket,
 } from "./solana-jupiter-lend";
+import type { TransactionInstruction } from "@solana/web3.js";
 import {
   composeMarginfiFlashLoanBracket,
   type MarginfiFlashLoanAccounts,
@@ -53,7 +54,7 @@ export interface LenderDispatchParams {
   borrowAmount: bigint;
   repayAmount: bigint;
   feeAmount: bigint;
-  customInstructions: unknown[];
+  customInstructions: TransactionInstruction[];
 }
 
 export type LenderDispatchResult =
@@ -67,7 +68,7 @@ export type LenderDispatchResult =
 export function buildBracketForLender(
   params: LenderDispatchParams,
 ): LenderDispatchResult {
-  const custom = params.customInstructions as never;
+  const custom = params.customInstructions;
   switch (params.lender) {
     case "Jupiter Lend": {
       if (!params.jupiterAccounts) {

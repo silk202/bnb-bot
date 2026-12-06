@@ -32,6 +32,10 @@ import {
   type SolSigningEngine,
 } from "./sol-rail-gate";
 import { LAMPORTS_PER_SOL } from "./solana-jito";
+import { PublicKey, TransactionInstruction } from "@solana/web3.js";
+import { Buffer } from "buffer";
+import { FLASHBOLT_PROGRAM_ID } from "./solana-execution-plan";
+import { buildBracketForLender } from "./solana-lender-dispatch";
 
 /**
  * Vault minimum clip for a flash-arb route, in lamports (1 SOL).
@@ -142,6 +146,33 @@ function fmtSol(lamports: number): string {
  * Exposed so callers can report it without importing the IDL.
  */
 export const FLASH_ARB_ON_CHAIN_STATUS = "disabled" as const;
+
+// ---------------------------------------------------------------------------
+// flash_arb instruction builder + dispatcher wiring
+// ---------------------------------------------------------------------------
+
+/**
+ * Build the `flash_arb` instruction (no args). Accounts: config, executor.
+ * The on-chain program refuses it with `FlashArbNotEnabled` until audit;
+ * this builder only encodes it honestly — it never signs or broadcasts.
+ */
+export function buildFlashArbInstruction(
+  config: PublicKey,
+  executor: PublicKey,
+): TransactionInstruction {
+  const discriminator = Buffer.from([72, 150, 114, 218, 69, 25, 122, 9]);
+  return new TransactionInstruction({
+    programId: new PublicKey(FLASHBOLT_PROGRAM_ID),
+    keys: [
+      { pubkey: config, isSigner: false, isWritable: true },
+      { pubkey: executor, isSigner: true, isWritable: false },
+    ],
+    data: discriminator,
+  });
+}
+
+export { buildBracketForLender };
+export { buildBracketForLender as wireLenderBuilder } from "./solana-lender-dispatch";
 
 /** Pinned program id the flash_arb instruction targets (from sol-rail-gate). */
 export { SOL_PROGRAM_ID_PIN as FLASH_ARB_PROGRAM_ID_PIN } from "./sol-rail-gate";
