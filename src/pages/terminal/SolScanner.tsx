@@ -56,6 +56,7 @@ import { SOL_PROGRAM_ID_PIN } from "@/lib/sol-rail-gate";
 import { SOL_MAX_LOAN_CAP, SOL_MIN_LOAN } from "@/lib/flashbolt";
 import type { SolTelecopierRoute } from "@/lib/solana-routes";
 import { cn } from "@/lib/utils";
+import type { PublicKey } from "@solana/web3.js";
 import {
   AlertTriangle,
   ArrowRightLeft,
@@ -255,37 +256,77 @@ export default function SolScanner() {
         if (railVerdict.ok) {
           try {
             const { buildFlashArbExecutionBracket } = await import("@/lib/solana-live-execution");
-            const { PublicKey } = await import("@solana/web3.js");
+            const { PublicKey, Connection } = await import("@solana/web3.js");
+            const { fetchLenderAccounts } = await import("@/lib/solana-lender-accounts");
             const loanLamports = Math.max(1, Math.floor((r.loanSizeSol ?? r.loanSizeBnb) * LAMPORTS_SOL));
-          const bracket = await buildFlashArbExecutionBracket({
-            gate: {
-              railSettings: {
-                rail,
-                cluster: solCluster,
-                programId: state?.solContractProgramId ?? "",
-                authorized: state?.solContractAuthorized ?? false,
-                auditApproved: state?.solAuditApproved ?? false,
-              },
-              engine: "solcontract",
-              cluster: solCluster,
-              loanLamports,
-              quotedNetLamports: Math.round((r.profitPct / 100) * loanLamports),
-              minProfitPct: minProfit,
-              expectedGenesis,
-              observedGenesis: expectedGenesis,
-            },
-            lender: r.lender,
-            borrowAmount: BigInt(loanLamports),
-            repayAmount: BigInt(loanLamports),
-            feeAmount: 0n,
-            config: new PublicKey(state?.solContractProgramId || SOL_PROGRAM_ID_PIN),
-            executor: new PublicKey(state?.solContractProgramId || SOL_PROGRAM_ID_PIN),
-          });
-          if (!bracket.ok) reason = bracket.message;
-          else reason = `Unsigned flash-arb bracket built (${bracket.kind}). On-chain execution remains disabled (FlashArbNotEnabled) until audit.`;
-        } catch (e) {
-          reason = e instanceof Error ? e.message : reason;
-        }
+            // Resolve the signer that the lender accounts (and the executor
+            // of the flash_arb instruction) belong to. Prefer a connected
+            // wallet; fall back to the injected provider; never fabricate.
+            let signerPk: PublicKey | null = null;
+            const connected = state?.connectedWallets?.[0];
+            if (connected) {
+              try { signerPk = new PublicKey(connected); } catch { signerPk = null; }
+            }
+            if (!signerPk) {
+              const provider = getInjectedSolProvider();
+              if (provider?.publicKey) {
+                try { signerPk = new PublicKey(provider.publicKey.toString()); } catch { signerPk = null; }
+              }
+            }
+            const executorPk = signerPk ?? new PublicKey(state?.solContractProgramId || SOL_PROGRAM_ID_PIN);
+            const configPk = new PublicKey(state?.solContractProgramId || SOL_PROGRAM_ID_PIN);
+            const conn = new Connection(solRpcUrl, "confirmed");
+            const wsolMint = new PublicKey("So11111111111111111111111111111111111111112");
+
+            // Fetch the lender's accounts honestly. For Jupiter Lend every
+            // account is derived from on-chain seeds; MarginFi/Solend need
+            // user-configured addresses and report accounts-not-configured
+            // instead of fabricating them.
+            const acctRes = signerPk
+              ? await fetchLenderAccounts({
+                  lender: r.lender,
+                  connection: conn,
+                  signer: signerPk,
+                  mint: wsolMint,
+                })
+              : { ok: false as const, reason: "no-wallet", message: "No signing wallet connected — lender accounts cannot be derived. Connect a wallet in SOL Wallets before arming the solcontract rail." };
+
+            if (!acctRes.ok) {
+              reason = acctRes.message;
+            } else {
+              const bracket = await buildFlashArbExecutionBracket({
+                gate: {
+                  railSettings: {
+                    rail,
+                    cluster: solCluster,
+                    programId: state?.solContractProgramId ?? "",
+                    authorized: state?.solContractAuthorized ?? false,
+                    auditApproved: state?.solAuditApproved ?? false,
+                  },
+                  engine: "solcontract",
+                  cluster: solCluster,
+                  loanLamports,
+                  quotedNetLamports: Math.round((r.profitPct / 100) * loanLamports),
+                  minProfitPct: minProfit,
+                  expectedGenesis,
+                  observedGenesis: expectedGenesis,
+                },
+                lender: r.lender,
+                borrowAmount: BigInt(loanLamports),
+                repayAmount: BigInt(loanLamports) + BigInt(Math.round(loanLamports * (acctRes.feeBps / 10_000))),
+                feeAmount: BigInt(Math.round(loanLamports * (acctRes.feeBps / 10_000))),
+                config: configPk,
+                executor: executorPk,
+                jupiterAccounts: acctRes.jupiterAccounts,
+                marginfiAccounts: acctRes.marginfiAccounts,
+                solendAccounts: acctRes.solendAccounts,
+              });
+              if (!bracket.ok) reason = bracket.message;
+              else reason = `Unsigned flash-arb bracket built (${bracket.kind}). On-chain execution remains disabled (FlashArbNotEnabled) until audit.`;
+            }
+          } catch (e) {
+            reason = e instanceof Error ? e.message : reason;
+          }
         }
         await recordRef.current({
           label: r.legs.join(" → "),
