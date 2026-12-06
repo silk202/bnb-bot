@@ -47,6 +47,10 @@ import { Buffer } from "buffer";
 export const JUPITER_LEND_FLASHLOAN_PROGRAM_ID =
   "jupgfSgfuAXv4B6R2Uxu85Z1qdzgju79s6MfZekN6XS";
 
+/** Jupiter Lend liquidity program (holds reserves/vaults/rate models). */
+export const JUPITER_LEND_LIQUIDITY_PROGRAM_ID =
+  "jupeiUmn818Jg1ekPURTpr4mFo29p46vygyykFJ3wZC";
+
 /** flashloan_admin PDA seed. */
 export const FLASHLOAN_ADMIN_SEED = "flashloan_admin";
 
@@ -280,13 +284,15 @@ export function deriveFlashloanAdminPda(): PublicKey {
  * Returns `{ ok: false }` with an honest reason when the program or its
  * admin account is absent (e.g. devnet). Never fabricates accounts.
  *
- * Note: deriving the liquidity-side accounts (reserves, position, rate model,
- * vault, liquidity) requires the liquidity program's IDL and on-chain state.
- * This function fetches the flashloan_admin account and reads the
- * `liquidity_program` field from it, then returns the admin PDA. Full
- * derivation of reserves/position/vault/rate_model is left to a follow-up
- * that decodes the liquidity program's state — today those are returned as
- * null so callers cannot accidentally build a bracket with guessed addresses.
+ * Derives the liquidity-side accounts from the on-chain seeds documented in
+ * the Jupiter Lend liquidity program (jupeiUmn818Jg1ekPURTpr4mFo29p46vygyykFJ3wZC):
+ *   liquidity            = PDA(["liquidity"], liquidityProgram)
+ *   reserve              = PDA(["reserve", mint], liquidityProgram)
+ *   rateModel            = PDA(["rate_model", mint], liquidityProgram)
+ *   borrowPosition       = PDA(["user_borrow_position", mint, flashloanAdmin], liquidityProgram)
+ *   vault                = ATA(mint, liquidity) under the associated token program
+ * The flashloan_admin account is an Anchor account, so its data is prefixed
+ * by the 8-byte account discriminator.
  */
 export async function fetchFlashLoanAccounts(
   connection: { getAccountInfo: (pk: PublicKey) => Promise<{ data: Buffer | Uint8Array } | null> },
@@ -316,26 +322,108 @@ export async function fetchFlashLoanAccounts(
     };
   }
 
-  // 3. Decode liquidity_program from the admin account (offset 32, after authority pubkey).
-  // Layout: authority (32) | liquidity_program (32) | status (1) | fee (2) | ...
+  // 3. Decode flashloan_admin (Anchor layout, 8-byte discriminator prefix).
+  //    FlashloanAdmin { authority: Pubkey, liquidity_program: Pubkey,
+  //      status: bool, flashloan_fee: u16, flashloan_timestamp: u64,
+  //      is_flashloan_active: bool, active_flashloan_amount: u64, bump: u8 }
   const adminData = Buffer.from(adminInfo.data);
-  if (adminData.length < 64) {
+  const DISC = 8;
+  const MIN_LEN = DISC + 32 + 32 + 1 + 2; // through flashloan_fee
+  if (adminData.length < MIN_LEN) {
     return {
       ok: false,
       reason: "admin-malformed",
       message: `flashloan_admin account is too short (${adminData.length} bytes); cannot decode liquidity_program.`,
     };
   }
-  const liquidityProgram = new PublicKey(adminData.subarray(32, 64));
-  const feeBps = adminData.readUInt16LE(65); // flashloan_fee at offset 65
+  const liquidityProgram = new PublicKey(adminData.subarray(DISC + 32, DISC + 32 + 32));
+  const feeBps = adminData.readUInt16LE(DISC + 32 + 32 + 1); // flashloan_fee
 
-  // 4. The remaining accounts (reserves, position, rate_model, vault, liquidity)
-  // require decoding the liquidity program's state for this mint. That is not
-  // yet implemented — report honestly instead of guessing.
+  // 3a. Sanity-check the liquidity program against the known Jupiter Lend
+  //     liquidity program. Refuse to trust an unexpected program.
+  if (liquidityProgram.toBase58() !== JUPITER_LEND_LIQUIDITY_PROGRAM_ID) {
+    return {
+      ok: false,
+      reason: "liquidity-program-mismatch",
+      message: `flashloan_admin names liquidity_program=${liquidityProgram.toBase58()}, but the verified Jupiter Lend liquidity program is ${JUPITER_LEND_LIQUIDITY_PROGRAM_ID}. Refusing to derive accounts from an unverified program.`,
+    };
+  }
+
+  const lp = new PublicKey(JUPITER_LEND_LIQUIDITY_PROGRAM_ID);
+  const tokenProgram = new PublicKey(TOKEN_PROGRAM_ID);
+  const assocProgram = new PublicKey(ASSOCIATED_TOKEN_PROGRAM_ID);
+
+  // 4. Derive liquidity-side accounts from seeds.
+  const [liquidity] = PublicKey.findProgramAddressSync(
+    [Buffer.from("liquidity", "utf8")],
+    lp,
+  );
+  const [flashloanTokenReservesLiquidity] = PublicKey.findProgramAddressSync(
+    [Buffer.from("reserve", "utf8"), mint.toBuffer()],
+    lp,
+  );
+  const [rateModel] = PublicKey.findProgramAddressSync(
+    [Buffer.from("rate_model", "utf8"), mint.toBuffer()],
+    lp,
+  );
+  const [flashloanBorrowPositionOnLiquidity] = PublicKey.findProgramAddressSync(
+    [Buffer.from("user_borrow_position", "utf8"), mint.toBuffer(), adminPda.toBuffer()],
+    lp,
+  );
+  // vault = ATA(mint, liquidity) under the associated token program.
+  const [vault] = PublicKey.findProgramAddressSync(
+    [liquidity.toBuffer(), tokenProgram.toBuffer(), mint.toBuffer()],
+    assocProgram,
+  );
+
+  // 5. Verify the derived accounts actually exist on this cluster. Report
+  //    the first missing one honestly instead of building a bracket that
+  //    reverts on-chain. The borrow position is init_if_needed by the
+  //    liquidity program during operate, but pre_operate requires it to be
+  //    present, so we require it here too.
+  const derived: { name: string; pk: PublicKey }[] = [
+    { name: "liquidity", pk: liquidity },
+    { name: "reserve (flashloanTokenReservesLiquidity)", pk: flashloanTokenReservesLiquidity },
+    { name: "rate_model", pk: rateModel },
+    { name: "user_borrow_position (flashloanBorrowPositionOnLiquidity)", pk: flashloanBorrowPositionOnLiquidity },
+    { name: "vault", pk: vault },
+  ];
+  for (const d of derived) {
+    const info = await connection.getAccountInfo(d.pk);
+    if (!info) {
+      return {
+        ok: false,
+        reason: "derived-account-absent",
+        message: `Derived ${d.name} account ${d.pk.toBase58()} is absent on this cluster. The mint is likely not supported by Jupiter Lend liquidity (or the protocol is not registered for this mint). Bracket assembly is not possible.`,
+      };
+    }
+  }
+
+  // 6. Signer's borrow token account (ATA for mint/signer).
+  const [signerBorrowTokenAccount] = PublicKey.findProgramAddressSync(
+    [signer.toBuffer(), tokenProgram.toBuffer(), mint.toBuffer()],
+    assocProgram,
+  );
+
   return {
-    ok: false,
-    reason: "liquidity-derivation-pending",
-    message: `flashloan_admin found (liquidity_program=${liquidityProgram.toBase58()}, fee=${feeBps} bps), but deriving reserves/position/rate_model/vault/liquidity for mint ${mint.toBase58()} requires the liquidity program IDL, which is not yet wired. Bracket assembly is not possible until that lands.`,
+    ok: true,
+    accounts: {
+      signer,
+      flashloanAdmin: adminPda,
+      signerBorrowTokenAccount,
+      mint,
+      flashloanTokenReservesLiquidity,
+      flashloanBorrowPositionOnLiquidity,
+      rateModel,
+      vault,
+      liquidity,
+      liquidityProgram,
+      tokenProgram,
+      associatedTokenProgram: assocProgram,
+      systemProgram: new PublicKey(SYSTEM_PROGRAM_ID),
+      instructionSysvar: new PublicKey(INSTRUCTIONS_SYSVAR_ID),
+    },
+    feeBps,
   };
 }
 

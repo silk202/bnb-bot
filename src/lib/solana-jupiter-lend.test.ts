@@ -7,6 +7,8 @@ import {
   buildFlashloanPaybackInstruction,
   composeFlashLoanBracket,
   deriveFlashloanAdminPda,
+  fetchFlashLoanAccounts,
+  JUPITER_LEND_LIQUIDITY_PROGRAM_ID,
   WSOL_MINT,
   JUPITER_LEND_MIN_BORROW_BASE_UNITS,
 } from "./solana-jupiter-lend";
@@ -84,6 +86,105 @@ describe("Jupiter Lend flashloan builder", () => {
 
   test("min borrow is 1000 base units", () => {
     expect(JUPITER_LEND_MIN_BORROW_BASE_UNITS).toBe(1_000);
+  });
+});
+
+describe("fetchFlashLoanAccounts", () => {
+  const mint = new PublicKey(WSOL_MINT);
+  const signer = new PublicKey("11111111111111111111111111111112");
+  const liq = new PublicKey(JUPITER_LEND_LIQUIDITY_PROGRAM_ID);
+  const adminPda = deriveFlashloanAdminPda();
+
+  function makeAdminData(liquidityProgram: string = JUPITER_LEND_LIQUIDITY_PROGRAM_ID): Buffer {
+    const buf = Buffer.alloc(93);
+    // 8-byte discriminator
+    const disc = Buffer.from([162, 161, 45, 28, 131, 91, 202, 88]);
+    disc.copy(buf, 0);
+    // authority (32) zeros
+    new PublicKey(liquidityProgram).toBuffer().copy(buf, 40);
+    buf[72] = 1; // status
+    buf.writeUInt16LE(0, 73); // fee
+    return buf;
+  }
+
+  test("returns ok:false program-absent when flashloan program missing", async () => {
+    const conn = {
+      getAccountInfo: async () => null,
+    };
+    const r = await fetchFlashLoanAccounts(conn as any, mint, signer);
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.reason).toBe("program-absent");
+  });
+
+  test("returns ok:false admin-absent when admin PDA missing", async () => {
+    const conn = {
+      getAccountInfo: async (pk: PublicKey) => {
+        if (pk.toBase58() === new (require("@solana/web3.js").PublicKey)(JUPITER_LEND_FLASHLOAN_PROGRAM_ID).toBase58()) {
+          return { data: Buffer.alloc(0) } as any;
+        }
+        return null;
+      },
+    };
+    const r = await fetchFlashLoanAccounts(conn as any, mint, signer);
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.reason).toBe("admin-absent");
+  });
+
+  test("returns ok:false liquidity-program-mismatch when admin names wrong program", async () => {
+    const conn = {
+      getAccountInfo: async (pk: PublicKey) => {
+        if (pk.toBase58() === new (require("@solana/web3.js").PublicKey)(JUPITER_LEND_FLASHLOAN_PROGRAM_ID).toBase58()) {
+          return { data: Buffer.alloc(1) } as any;
+        }
+        if (pk.toBase58() === adminPda.toBase58()) {
+          return { data: makeAdminData("11111111111111111111111111111111") } as any;
+        }
+        return null;
+      },
+    };
+    const r = await fetchFlashLoanAccounts(conn as any, mint, signer);
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.reason).toBe("liquidity-program-mismatch");
+  });
+
+  test("returns ok:true with derived accounts when all exist", async () => {
+    const adminData = makeAdminData();
+    const conn = {
+      getAccountInfo: async (pk: PublicKey) => {
+        // program + admin + all derived accounts exist
+        return { data: adminData } as any;
+      },
+    };
+    const r = await fetchFlashLoanAccounts(conn as any, mint, signer);
+    expect(r.ok).toBe(true);
+    if (r.ok) {
+      expect(r.feeBps).toBe(0);
+      expect(r.accounts.liquidityProgram.toBase58()).toBe(JUPITER_LEND_LIQUIDITY_PROGRAM_ID);
+      expect(r.accounts.flashloanAdmin.toBase58()).toBe(adminPda.toBase58());
+      // derived pdas should be deterministic
+      expect(r.accounts.mint.toBase58()).toBe(WSOL_MINT);
+    }
+  });
+
+  test("returns ok:false derived-account-absent when a derived account missing", async () => {
+    const adminData = makeAdminData();
+    let calls = 0;
+    const conn = {
+      getAccountInfo: async (pk: PublicKey) => {
+        if (pk.toBase58() === new (require("@solana/web3.js").PublicKey)(JUPITER_LEND_FLASHLOAN_PROGRAM_ID).toBase58()) {
+          return { data: Buffer.alloc(1) } as any;
+        }
+        // admin returns data
+        if (pk.toBase58() === adminPda.toBase58()) {
+          return { data: adminData } as any;
+        }
+        // derived accounts: return null for all (simulate missing)
+        return null;
+      },
+    };
+    const r = await fetchFlashLoanAccounts(conn as any, mint, signer);
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.reason).toBe("derived-account-absent");
   });
 });
 

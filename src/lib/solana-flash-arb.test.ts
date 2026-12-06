@@ -26,7 +26,7 @@ describe("flashArbGate", () => {
     if (!r.ok) expect(r.reason).toBe("rail-unverified");
   });
 
-  test("refuses below vault minimum (0.05 SOL)", () => {
+  test("refuses below vault minimum (1 SOL)", () => {
     const r = flashArbGate({
       railSettings: RAIL,
       engine: "solcontract",

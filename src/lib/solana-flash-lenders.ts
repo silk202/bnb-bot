@@ -44,14 +44,14 @@ export const SOL_FLASH_ARB_LENDERS: FlashLender[] = [
     name: "MarginFi",
     feePct: 0,
     feeLabel: "0%",
-    programId: "MFv2hWf31Z9kbCa1snEPYctwafyhdvnV7FZnsebVac",
+    programId: "MFv2hWf31Z9kbCa1snEPYctwafyhdvnV7FZnsebVacA",
     source: "docs.marginfi.com — flash loans",
   },
   {
     name: "Solend",
     feePct: 0.3,
     feeLabel: "0.3%",
-    programId: "So1endDq2YkqhipRh3WViPa8hdiSpxWy62SMkkXbK4L",
+    programId: "So1endDq2YkqhipRh3WViPa8hdiSpxWy6z3Z6tMCpAo",
     source: "docs.solend.fi — flash-loan fee",
   },
 ];

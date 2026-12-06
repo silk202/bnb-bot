@@ -9,10 +9,10 @@
  * a refusal or a "ready to encode" verdict. It never signs, never broadcasts
  * and never moves funds.
  *
- * The vault minimum clip is 0.05 SOL (50_000_000 lamports) — the same value
- * the Jupiter rail and the wallet-fit floor use, so a flash-arb below it
- * would be fee/rent noise rather than an arbitrage. Nothing here lowers that
- * floor.
+ * The vault minimum clip is 1 SOL (1_000_000_000 lamports) — distinct from
+ * the Jupiter rail's 0.05 SOL floor, because a flash arbitrage borrows at
+ * least 1 SOL from a real-time dynamic lender. A clip below that is not an
+ * arbitrage. Nothing here lowers that floor.
  *
  * BNB / SOL Jupiter / trade bots are untouched by this module.
  */
@@ -75,7 +75,7 @@ export type FlashArbGateVerdict =
  *   1. rail settings must be present (no "assume armed" fallback),
  *   2. signing verdict (rail match + program ID + authorization + audit),
  *   3. cluster pin (genesis hash must match),
- *   4. vault minimum clip (loan >= 0.05 SOL),
+ *   4. vault minimum clip (loan >= 1 SOL),
  *   5. profit floor (quoted net >= floor).
  *
  * Returns `{ ok: true }` only when every check passes; otherwise a refusal
@@ -102,7 +102,7 @@ export function flashArbGate(input: FlashArbGateInput): FlashArbGateVerdict {
     return { ok: false, reason: "cluster-mismatch", message: pin.message };
   }
 
-  // Vault minimum clip — 0.05 SOL floor, no exceptions.
+  // Vault minimum clip — 1 SOL floor, no exceptions.
   const loan = Number.isFinite(input.loanLamports)
     ? Math.max(0, Math.floor(input.loanLamports))
     : 0;
