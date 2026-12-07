@@ -44,6 +44,15 @@ import { KORA_CURRENCIES } from "./tradeAssets";
 
 const KORA_BASE = "https://api.korapay.com/merchant/api/v1";
 
+/**
+ * Kora Pay secret key. Stored in the Convex backend env as
+ * LIVE_KORA_SECRET_KEY (live key) — fall back to KORA_SECRET_KEY for older
+ * deployments that used the unprefixed name.
+ */
+function getKoraSecret(): string | undefined {
+  return process.env.LIVE_KORA_SECRET_KEY || process.env.KORA_SECRET_KEY;
+}
+
 /** QUI-CHKOUT one-time accounts are single-transfer + short-lived; sweep pending intents after 1h. */
 const EXPIRY_MS = 60 * 60 * 1000;
 
@@ -125,7 +134,7 @@ export const initializeCharge = internalAction({
     appOrigin: v.string(),
   },
   handler: async (ctx, { reference, asset, amount, email, appOrigin }) => {
-    const secret = process.env.KORA_SECRET_KEY;
+    const secret = getKoraSecret();
     if (!secret) {
       await ctx.runMutation(internal.kora.applyKoraResult, {
         reference,
@@ -294,7 +303,7 @@ export const sweepExpired = internalMutation({
 export const verifyWebhookSignature = internalQuery({
   args: { raw: v.string(), signature: v.string() },
   handler: async (_ctx, { raw, signature }) => {
-    const secret = process.env.KORA_SECRET_KEY;
+    const secret = getKoraSecret();
     if (!secret || !signature) return false;
     const enc = new TextEncoder();
     const key = await crypto.subtle.importKey(
@@ -323,8 +332,8 @@ export const verifyWebhookSignature = internalQuery({
 export const syncReference = action({
   args: { reference: v.string() },
   handler: async (ctx, { reference }) => {
-    const secret = process.env.KORA_SECRET_KEY;
-    if (!secret) throw new Error("KORA_SECRET_KEY is not configured in Keys.");
+    const secret = getKoraSecret();
+    if (!secret) throw new Error("LIVE_KORA_SECRET_KEY is not configured in Keys.");
     const row = await ctx.runQuery(internal.kora.getByReference, { reference });
     if (!row) throw new Error("Unknown deposit reference.");
 
@@ -392,7 +401,7 @@ export const koraAvailable = query({
   args: {},
   handler: async (ctx) => {
     await requireUser(ctx);
-    return { currencies: KORA_CURRENCIES, configured: Boolean(process.env.KORA_SECRET_KEY) };
+    return { currencies: KORA_CURRENCIES, configured: Boolean(getKoraSecret()) };
   },
 });
 
