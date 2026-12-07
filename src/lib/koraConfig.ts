@@ -9,8 +9,8 @@
 //   • LIVE_KORA_PUBLIC_KEY  (already used by .env.local)  — or
 //   • VITE_KORA_PUBLIC_KEY
 export const KORA_PUBLIC_KEY: string =
+  (typeof __KORA_PUBLIC_KEY__ !== "undefined" ? __KORA_PUBLIC_KEY__ : "") ||
   (import.meta.env.VITE_KORA_PUBLIC_KEY as string | undefined) ||
-  (import.meta.env.LIVE_KORA_PUBLIC_KEY as string | undefined) ||
   "";
 
 export function isKoraPublicKeyConfigured(): boolean {

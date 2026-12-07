@@ -69,6 +69,7 @@ import {
   fmtTradeUsd,
   tradeDetailKey,
 } from "@/convex/tradeAssets";
+import { KORA_PUBLIC_KEY, isKoraPublicKeyConfigured } from "@/lib/koraConfig";
 
 type OverviewT = {
   balances: Array<{ kind: "crypto" | "cash"; asset: string; available: number; locked: number }>;
@@ -548,8 +549,13 @@ function DepositModal({
               <ChoiceRow
                 icon={<Zap className="size-4" />}
                 title="Instant Bank Deposit"
-                body="NGN · GHS · KES · XAF — pay to a one-time Korapay account. Credits your ledger automatically the moment the transfer lands."
+                body={
+                  isKoraPublicKeyConfigured()
+                    ? "NGN · GHS · KES · XAF — pay to a one-time Korapay account. Credits your ledger automatically the moment the transfer lands."
+                    : "Kora public key is not configured (LIVE_KORA_PUBLIC_KEY). Set it in project secrets to enable this rail."
+                }
                 onClick={() => setView("kora")}
+                disabled={!isKoraPublicKeyConfigured()}
               />
               <ChoiceRow
                 icon={<Building2 className="size-4" />}
@@ -1507,17 +1513,20 @@ function ChoiceRow({
   title,
   body,
   onClick,
+  disabled = false,
 }: {
   icon: React.ReactNode;
   title: string;
   body: string;
   onClick: () => void;
+  disabled?: boolean;
 }) {
   return (
     <button
       type="button"
       onClick={onClick}
-      className="flex w-full items-start gap-3 border-b border-border/40 px-1 py-4 text-left last:border-0 hover:bg-accent/30"
+      disabled={disabled}
+      className={`flex w-full items-start gap-3 border-b border-border/40 px-1 py-4 text-left last:border-0 ${disabled ? "opacity-50 cursor-not-allowed" : "hover:bg-accent/30"}`}
     >
       <span className="mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-full bg-muted">
         {icon}
