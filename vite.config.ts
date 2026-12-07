@@ -7,6 +7,10 @@ import pkg from "./package.json";
 
 // https://vite.dev/config/
 export default defineConfig({
+  // Expose LIVE_* env vars (e.g. LIVE_KORA_PUBLIC_KEY) to the browser bundle
+  // alongside the standard VITE_* ones, so live service public keys can be
+  // configured without a VITE_ prefix.
+  envPrefix: ["VITE_", "LIVE_"],
   plugins: [react(), vlyPlugin(), tailwindcss()],
   define: {
     __APP_VERSION__: JSON.stringify(pkg.version),
