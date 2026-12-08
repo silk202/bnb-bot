@@ -69,7 +69,7 @@ import {
   fmtTradeUsd,
   tradeDetailKey,
 } from "@/convex/tradeAssets";
-import { KORA_PUBLIC_KEY, isKoraPublicKeyConfigured } from "@/lib/koraConfig";
+import { isKoraPublicKeyConfigured } from "@/lib/koraConfig";
 
 type OverviewT = {
   balances: Array<{ kind: "crypto" | "cash"; asset: string; available: number; locked: number }>;
