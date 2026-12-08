@@ -50,7 +50,13 @@ const KORA_BASE = "https://api.korapay.com/merchant/api/v1";
  * deployments that used the unprefixed name.
  */
 function getKoraSecret(): string | undefined {
-  return process.env.LIVE_KORA_SECRET_KEY || process.env.KORA_SECRET_KEY;
+  const useTest = process.env.KORA_USE_TEST_KEYS === "1";
+  if (useTest && process.env.TEST_KORA_SECRET_KEY) return process.env.TEST_KORA_SECRET_KEY;
+  return (
+    process.env.LIVE_KORA_SECRET_KEY ||
+    process.env.TEST_KORA_SECRET_KEY ||
+    process.env.KORA_SECRET_KEY
+  );
 }
 
 /** QUI-CHKOUT one-time accounts are single-transfer + short-lived; sweep pending intents after 1h. */

@@ -8,7 +8,10 @@ import pkg from "./package.json";
 // https://vite.dev/config/
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), "");
-  const koraPublicKey = env.VITE_KORA_PUBLIC_KEY || env.LIVE_KORA_PUBLIC_KEY || "";
+  const useTestKeys = env.VITE_KORA_USE_TEST_KEYS === "1" || env.KORA_USE_TEST_KEYS === "1" || mode === "development";
+  const koraPublicKey = useTestKeys
+    ? (env.TEST_KORA_PUBLIC_KEY || env.LIVE_KORA_PUBLIC_KEY || env.VITE_KORA_PUBLIC_KEY || "")
+    : (env.LIVE_KORA_PUBLIC_KEY || env.VITE_KORA_PUBLIC_KEY || env.TEST_KORA_PUBLIC_KEY || "");
   return {
   plugins: [react(), vlyPlugin(), tailwindcss()],
   define: {
