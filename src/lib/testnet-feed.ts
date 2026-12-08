@@ -522,6 +522,8 @@ export function testnetLenders(chainKey: ChainKey): string[] {
     case "ethereum":
     case "arbitrum":
     case "polygon":
+    case "base":
+    case "optimism":
       return ["Aave V3"]; // Aave V3 has official Sepolia/Amoy markets
   }
 }

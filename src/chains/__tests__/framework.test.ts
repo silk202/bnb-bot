@@ -61,7 +61,7 @@ describe("deployment registry", () => {
   });
 
   test("networks without a validated DEX deployment are unavailable", () => {
-    expect(deploymentManifest("base-mainnet")?.status).toBe("unavailable");
+    expect(deploymentManifest("base-mainnet")?.status).toBe("unverified");
     expect(deploymentManifest("optimism-sepolia")?.status).toBe("unavailable");
   });
 });

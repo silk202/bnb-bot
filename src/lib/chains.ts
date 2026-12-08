@@ -12,7 +12,7 @@
  *   BNB-only lender exists on Ethereum).
  */
 
-export type ChainKey = "bsc" | "ethereum" | "arbitrum" | "polygon";
+export type ChainKey = "bsc" | "ethereum" | "arbitrum" | "polygon" | "base" | "optimism";
 
 export interface DexDef {
   /** Short code shown in the feed, e.g. "PCS". Also the whitelist key. */
@@ -144,6 +144,42 @@ export const CHAIN_INFO: Record<ChainKey, ChainInfo> = {
     ],
     lenders: ["Aave V3"],
   },
+  base: {
+    key: "base",
+    label: "Base",
+    chainId: 8453,
+    dexScreenerChainId: "base",
+    quoteSymbol: "WETH",
+    quoteAddress: "0x4200000000000000000000000000000000000006",
+    rpc: "https://base-rpc.publicnode.com",
+    explorer: "Basescan",
+    explorerUrl: "https://basescan.org",
+    router: "0x4752ba5DBc23f44D87826276BF6Fd6b1C372aD24",
+    nativeSymbol: "ETH",
+    dexes: [
+      { key: "UNI", dexId: "uniswap", labels: ["v2"], name: "Uniswap V2", fee: 0.003, color: "#FF007A" },
+      { key: "UNI_V3", dexId: "uniswap", labels: ["v3"], name: "Uniswap V3", fee: 0.0005, color: "#FF37C7", site: "ave.ai" },
+    ],
+    lenders: ["Aave V3"],
+  },
+  optimism: {
+    key: "optimism",
+    label: "Optimism",
+    chainId: 10,
+    dexScreenerChainId: "optimism",
+    quoteSymbol: "WETH",
+    quoteAddress: "0x4200000000000000000000000000000000000006",
+    rpc: "https://optimism-rpc.publicnode.com",
+    explorer: "OP Mainnet Explorer",
+    explorerUrl: "https://optimistic.etherscan.io",
+    router: "0x4A7b5Da61326A6379179b40d00F57E5bbDC962c2",
+    nativeSymbol: "ETH",
+    dexes: [
+      { key: "UNI", dexId: "uniswap", labels: ["v2"], name: "Uniswap V2", fee: 0.003, color: "#FF007A" },
+      { key: "UNI_V3", dexId: "uniswap", labels: ["v3"], name: "Uniswap V3", fee: 0.0005, color: "#FF37C7", site: "ave.ai" },
+    ],
+    lenders: ["Aave V3"],
+  },
 };
 
 export const CHAIN_KEYS = Object.keys(CHAIN_INFO) as ChainKey[];
@@ -229,6 +265,8 @@ export const GECKO_NETWORKS: Record<ChainKey, string> = {
   ethereum: "eth",
   polygon: "polygon_pos",
   arbitrum: "arbitrum",
+  base: "base",
+  optimism: "optimism",
 };
 
 // ---------------------------------------------------------------------------
@@ -284,6 +322,8 @@ const MAINNET_VENUES: Record<ChainKey, VenueDef[]> = {
   ethereum: [{ key: "UNI", name: "Uniswap V2", router: CHAIN_INFO.ethereum.router, factory: "0x5C69bEe701ef814a2B6a3EDD4B1652CB9cc5aA6f", fee: 0.003, color: "#FF007A" }],
   arbitrum: [{ key: "UNI", name: "Uniswap V2", router: CHAIN_INFO.arbitrum.router, factory: "0xf1D7CC64Fb4452F05c498126312eBE29f30Fbcf9", fee: 0.003, color: "#FF007A" }],
   polygon: [{ key: "QUICK", name: "QuickSwap V2", router: CHAIN_INFO.polygon.router, factory: "0x5757371414417b8C6CAad45bAeF941aBc7d3Ab32", fee: 0.003, color: "#7B3FE4" }],
+  base: [{ key: "UNI", name: "Uniswap V2", router: CHAIN_INFO.base.router, factory: "0x8909Dc15e40173Ff4699343b6eB8132c65e18eC6", fee: 0.003, color: "#FF007A" }],
+  optimism: [{ key: "UNI", name: "Uniswap V2", router: CHAIN_INFO.optimism.router, factory: "0x0c3c1c532F1e39EdF36BE9Fe0bE1410313E074Bf", fee: 0.003, color: "#FF007A" }],
 };
 
 /**
@@ -401,6 +441,52 @@ export const CHAIN_NETWORKS: Record<ChainKey, Record<NetworkKey, ChainNetworkInf
       wrapped: "",
       nativeSymbol: "POL",
       explorerUrl: "https://amoy.polygonscan.com",
+      venues: [],
+    },
+  },
+  base: {
+    mainnet: {
+      chainId: 8453,
+      label: "Base",
+      rpc: CHAIN_INFO.base.rpc,
+      rpcs: ["https://base-rpc.publicnode.com"],
+      wrapped: CHAIN_INFO.base.quoteAddress,
+      nativeSymbol: "ETH",
+      explorerUrl: CHAIN_INFO.base.explorerUrl,
+      venues: MAINNET_VENUES.base,
+    },
+    testnet: {
+      // Base Sepolia: no verified V2 router in this build — on-chain discovery mode.
+      chainId: 84532,
+      label: "Base Sepolia",
+      rpc: "https://base-sepolia-rpc.publicnode.com",
+      rpcs: [],
+      wrapped: "0x4200000000000000000000000000000000000006",
+      nativeSymbol: "ETH",
+      explorerUrl: "https://sepolia.basescan.org",
+      venues: [],
+    },
+  },
+  optimism: {
+    mainnet: {
+      chainId: 10,
+      label: "Optimism",
+      rpc: CHAIN_INFO.optimism.rpc,
+      rpcs: ["https://optimism-rpc.publicnode.com"],
+      wrapped: CHAIN_INFO.optimism.quoteAddress,
+      nativeSymbol: "ETH",
+      explorerUrl: CHAIN_INFO.optimism.explorerUrl,
+      venues: MAINNET_VENUES.optimism,
+    },
+    testnet: {
+      // OP Sepolia: no verified V2 router in this build — on-chain discovery mode.
+      chainId: 11155420,
+      label: "OP Sepolia",
+      rpc: "https://optimism-sepolia-rpc.publicnode.com",
+      rpcs: [],
+      wrapped: "0x4200000000000000000000000000000000000006",
+      nativeSymbol: "ETH",
+      explorerUrl: "https://sepolia-optimism.etherscan.io",
       venues: [],
     },
   },

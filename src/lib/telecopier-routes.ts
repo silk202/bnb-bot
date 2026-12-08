@@ -66,6 +66,8 @@ const DS_CHAIN: Partial<Record<ChainKey, string>> = {
   ethereum: "ethereum",
   arbitrum: "arbitrum",
   polygon: "polygon",
+  base: "base",
+  optimism: "optimism",
 };
 
 /** Fetch with a hard timeout — never hangs the poll loop. */

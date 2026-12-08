@@ -17,6 +17,8 @@ const DS_CHAINS: Record<ChainKey, string> = {
   ethereum: "ethereum",
   polygon: "polygon",
   arbitrum: "arbitrum",
+  base: "base",
+  optimism: "optimism",
 };
 
 /** DexScreener pair-search query diversity per chain (real, live endpoints). */
@@ -25,6 +27,8 @@ const CHAIN_QUERIES: Record<ChainKey, string[]> = {
   ethereum: ["ETH USDT", "ETH USDC", "ETH WETH", "uniswap", "ethereum meme"],
   polygon: ["WMATIC USDT", "WMATIC USDC", "polygon", "quickswap"],
   arbitrum: ["WETH USDC", "arbitrum", "camelot", "WETH ARB"],
+  base: ["WETH USDC", "base", "aerodrome", "WETH cbETH"],
+  optimism: ["WETH USDC", "optimism", "velodrome", "WETH OP"],
 };
 
 /* ─── DexScreener raw types ─── */

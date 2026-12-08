@@ -57,14 +57,14 @@ const PAIRS: readonly Pair[] = [
   { key: "arbitrum", network: "testnet", id: "arbitrum-sepolia", chainId: 421614 },
   { key: "polygon", network: "mainnet", id: "polygon-mainnet", chainId: 137 },
   { key: "polygon", network: "testnet", id: "polygon-amoy", chainId: 80002 },
+  { key: "base", network: "mainnet", id: "base-mainnet", chainId: 8453 },
+  { key: "base", network: "testnet", id: "base-sepolia", chainId: 84532 },
+  { key: "optimism", network: "mainnet", id: "optimism-mainnet", chainId: 10 },
+  { key: "optimism", network: "testnet", id: "optimism-sepolia", chainId: 11155420 },
 ];
 
 /** Networks registered without any deployment evidence — never ready. */
 const EMPTY_MANIFESTS: readonly NetworkDeploymentManifest[] = [
-  { id: "base-mainnet", chainId: 8453, networkKey: "base", protocol: "none", protocolVersion: "-", lenders: [], status: "unavailable", note: "No router, factory or lender deployment has been validated for this network." },
-  { id: "base-sepolia", chainId: 84532, networkKey: "base-sepolia", protocol: "none", protocolVersion: "-", lenders: [], status: "unavailable", note: "Registered only. No validated DEX deployment exists here yet." },
-  { id: "optimism-mainnet", chainId: 10, networkKey: "optimism", protocol: "none", protocolVersion: "-", lenders: [], status: "unavailable", note: "No router, factory or lender deployment has been validated for this network." },
-  { id: "optimism-sepolia", chainId: 11155420, networkKey: "optimism-sepolia", protocol: "none", protocolVersion: "-", lenders: [], status: "unavailable", note: "Registered only. No validated DEX deployment exists here yet." },
 ];
 
 const PROTOCOL_BY_CHAIN: Record<ChainKey, { protocol: string; version: string }> = {
@@ -72,6 +72,8 @@ const PROTOCOL_BY_CHAIN: Record<ChainKey, { protocol: string; version: string }>
   ethereum: { protocol: "Uniswap V2", version: "Router02" },
   arbitrum: { protocol: "Uniswap V2", version: "Router02" },
   polygon: { protocol: "QuickSwap V2", version: "Router02" },
+  base: { protocol: "Uniswap V2", version: "Router02" },
+  optimism: { protocol: "Uniswap V2", version: "Router02" },
 };
 
 function manifestFor(pair: Pair): NetworkDeploymentManifest {

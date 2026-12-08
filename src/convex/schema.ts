@@ -189,6 +189,8 @@ const schema = defineSchema(
         v.literal("ethereum"),
         v.literal("arbitrum"),
         v.literal("polygon"),
+        v.literal("base"),
+        v.literal("optimism"),
       ),
       // live mode: user's deployed FlashBoltArbitrage + router (Contract page)
       deployedContractAddress: v.optional(v.string()),

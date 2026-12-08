@@ -427,7 +427,7 @@ import { BNB_MAX_LOAN_CAP, CHAIN_INFO } from "../lib/flashbolt";
 type ExecutionStatus = "success" | "blocked" | "below_floor" | "failed";
 type TerminalMode = "paper" | "live";
 type TerminalNetwork = "mainnet" | "testnet";
-type TerminalChainKey = "bsc" | "ethereum" | "arbitrum" | "polygon";
+type TerminalChainKey = "bsc" | "ethereum" | "arbitrum" | "polygon" | "base" | "optimism";
 type GasPriority = "standard" | "fast" | "turbo";
 
 /**
@@ -2669,6 +2669,8 @@ export const setSettings = mutation({
         v.literal("ethereum"),
         v.literal("arbitrum"),
         v.literal("polygon"),
+        v.literal("base"),
+        v.literal("optimism"),
       ),
     ),
     deployedContractAddress: v.optional(v.string()),
