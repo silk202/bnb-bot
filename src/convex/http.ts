@@ -84,7 +84,7 @@ http.route({
 // Kora Pay QUI-CHKOUT webhook — real-time deposit confirmation for the Trade
 // terminal's instant local-currency deposits (NGN/GHS/KES/XAF). Kora POSTs
 // charge.success here; the HMAC-SHA256 signature over the raw `data` JSON is
-// verified against KORA_SECRET_KEY (x-korapay-signature header) BEFORE the
+// verified against LIVE_KORA_SECRET_KEY (x-korapay-signature header) BEFORE the
 // ledger credit runs. Invalid/unknown references still get a 200 so Kora
 // stops retrying; valid events settle idempotently through internal.kora.
 const koraWebhook = httpAction(async (ctx, request) => {

@@ -3275,7 +3275,7 @@ function TradeKoraDepositsSection() {
         {rows !== undefined && rows.length === 0 && (
           <div className="rounded-lg border border-border/40 py-3 text-center text-xs text-muted-foreground">
             No Kora checkouts yet — users see the \u201cInstant Bank Deposit\u201d option in the Trade
-            deposit modal once KORA_SECRET_KEY is set in Keys.
+            deposit modal once LIVE_KORA_SECRET_KEY is set in Keys.
           </div>
         )}
         {(rows ?? []).slice(0, 12).map((r) => (

@@ -13,7 +13,7 @@
 //      expires ("Do not save or reuse this account number").
 //   4. When the transfer lands, Kora POSTs charge.success to
 //      /api/kora/webhook. The HMAC-SHA256 signature over the raw `data`
-//      object is verified against KORA_SECRET_KEY before anything else. A
+//      object is verified against LIVE_KORA_SECRET_KEY before anything else. A
 //      verified success credits the user's cash ledger EXACTLY ONCE and
 //      completes the pending tradeTx — no manual claim, no operator step.
 //   5. On redirect back (and on demand), the client re-syncs the reference
@@ -27,7 +27,7 @@
 //   same pattern the copier/terminal scheduled jobs use).
 //
 // SECURITY
-//   • KORA_SECRET_KEY lives only in the Convex env (Keys UI) — never shipped.
+//   • LIVE_KORA_SECRET_KEY lives only in the Convex env (Keys UI) — never shipped.
 //   • The webhook verifies HMAC-SHA256(rawDataJson, secret) against the
 //     x-korapay-signature header before crediting anything.
 //   • Ledger credit is idempotent (credited flag, checked per mutation).
@@ -139,7 +139,7 @@ export const initializeCharge = internalAction({
       await ctx.runMutation(internal.kora.applyKoraResult, {
         reference,
         koraStatus: "config-error",
-        reason: "KORA_SECRET_KEY is not configured in Keys — instant deposits are unavailable.",
+        reason: "LIVE_KORA_SECRET_KEY is not configured in Keys — instant deposits are unavailable.",
       });
       return;
     }
