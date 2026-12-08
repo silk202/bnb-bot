@@ -6,6 +6,7 @@ import { activateLicenseHttp } from "./licenses";
 import { signalsHttp } from "./copier";
 import { overlayGateStatusHttp, overlayGateExecutionHttp } from "./terminal";
 import { internal } from "./_generated/api";
+import { parseKoraWebhookPayload } from "../lib/koraWebhook";
 
 const http = httpRouter();
 
@@ -89,41 +90,23 @@ http.route({
 // stops retrying; valid events settle idempotently through internal.kora.
 const koraWebhook = httpAction(async (ctx, request) => {
   const signature = request.headers.get("x-korapay-signature") ?? "";
-  let raw = "";
-  let payload: {
-    event?: string;
-    data?: { reference?: string; amount?: number; fee?: number; status?: string };
-  };
-  try {
-    raw = await request.text();
-    payload = JSON.parse(raw);
-  } catch {
-    return new Response(JSON.stringify({ ok: false, error: "invalid json" }), {
+  const raw = await request.text();
+  const parsed = parseKoraWebhookPayload(raw);
+  if (!parsed.ok) {
+    return new Response(JSON.stringify({ ok: false, error: parsed.error }), {
       status: 200,
       headers: { "Content-Type": "application/json" },
     });
   }
-  const data = payload.data ?? {};
-  const reference = typeof data.reference === "string" ? data.reference : "";
-  if (!payload.event || !reference) {
-    return new Response(JSON.stringify({ ok: false, error: "missing event/reference" }), {
-      status: 200,
-      headers: { "Content-Type": "application/json" },
-    });
-  }
+  const { event, data } = parsed;
+  const reference = data.reference;
   // HMAC is computed over the parsed data object re-serialized with
   // JSON.stringify — exactly Kora's documented verification
   // (crypto.createHmac('sha256', secret).update(JSON.stringify(req.body.data))).
   // Slicing raw bytes would include the outer payload's closing brace and
   // break the signature, so never verify against the raw body here.
-  if (!payload.data || typeof payload.data !== "object") {
-    return new Response(JSON.stringify({ ok: false, error: "missing data object" }), {
-      status: 200,
-      headers: { "Content-Type": "application/json" },
-    });
-  }
   const sigOk = await ctx.runQuery(internal.kora.verifyWebhookSignature, {
-    raw: JSON.stringify(payload.data),
+    raw: JSON.stringify(data),
     signature,
   });
   if (!sigOk) {
@@ -137,7 +120,7 @@ const koraWebhook = httpAction(async (ctx, request) => {
     koraStatus: typeof data.status === "string" ? data.status : "unknown",
     amount: typeof data.amount === "number" ? data.amount : undefined,
     fee: typeof data.fee === "number" ? data.fee : undefined,
-    reason: payload.event === "charge.failed" ? "Kora reported charge.failed" : undefined,
+    reason: event === "charge.failed" ? "Kora reported charge.failed" : undefined,
   });
   return new Response(JSON.stringify({ ok: true, result }), {
     status: 200,

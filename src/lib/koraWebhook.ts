@@ -1,4 +1,4 @@
-// Kora Pay webhook signature verification (pure, Web-Crypto based).
+// Kora Pay webhook signature verification + payload parsing (pure, Web-Crypto based).
 //
 // Kora signs the raw `data` object with HMAC-SHA256(secret, JSON.stringify(data))
 // and sends the hex digest in the `x-korapay-signature` header. Verification
@@ -33,4 +33,85 @@ export async function verifyKoraWebhookSignature(
     diff |= expected.charCodeAt(i) ^ signature.charCodeAt(i);
   }
   return diff === 0;
+}
+
+// ── Hardened payload parsing ────────────────────────────────────────────────
+
+export const KORA_REFERENCE_RE = /^FB-KORA-[A-Z0-9-]+$/;
+export const KORA_WEBHOOK_MAX_BYTES = 64 * 1024;
+
+export interface KoraWebhookData {
+  reference: string;
+  amount?: number;
+  fee?: number;
+  status?: string;
+}
+
+export type KoraWebhookParse =
+  | { ok: true; event: string; data: KoraWebhookData }
+  | { ok: false; error: string };
+
+export function parseKoraWebhookPayload(raw: string): KoraWebhookParse {
+  if (typeof raw !== "string") return { ok: false, error: "invalid body" };
+  if (raw.length === 0) return { ok: false, error: "empty body" };
+  if (raw.length > KORA_WEBHOOK_MAX_BYTES) return { ok: false, error: "payload too large" };
+
+  let payload: unknown;
+  try {
+    payload = JSON.parse(raw);
+  } catch {
+    return { ok: false, error: "invalid json" };
+  }
+  if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
+    return { ok: false, error: "invalid payload" };
+  }
+  const p = payload as Record<string, unknown>;
+
+  const event = p.event;
+  if (typeof event !== "string" || event.trim().length === 0) {
+    return { ok: false, error: "missing event" };
+  }
+  if (event.length > 64) return { ok: false, error: "event too long" };
+
+  const data = p.data;
+  if (!data || typeof data !== "object" || Array.isArray(data)) {
+    return { ok: false, error: "missing data object" };
+  }
+  const d = data as Record<string, unknown>;
+
+  const reference = d.reference;
+  if (typeof reference !== "string" || !KORA_REFERENCE_RE.test(reference)) {
+    return { ok: false, error: "missing/invalid reference" };
+  }
+
+  const amount = d.amount;
+  if (amount !== undefined) {
+    if (typeof amount !== "number" || !Number.isFinite(amount) || amount < 0) {
+      return { ok: false, error: "invalid amount" };
+    }
+  }
+  const fee = d.fee;
+  if (fee !== undefined) {
+    if (typeof fee !== "number" || !Number.isFinite(fee) || fee < 0) {
+      return { ok: false, error: "invalid fee" };
+    }
+  }
+  const status = d.status;
+  if (status !== undefined && typeof status !== "string") {
+    return { ok: false, error: "invalid status" };
+  }
+  if (typeof status === "string" && status.length > 64) {
+    return { ok: false, error: "status too long" };
+  }
+
+  return {
+    ok: true,
+    event: event.trim(),
+    data: {
+      reference,
+      amount: amount as number | undefined,
+      fee: fee as number | undefined,
+      status: status as string | undefined,
+    },
+  };
 }
