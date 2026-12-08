@@ -41,6 +41,7 @@ import type { Id } from "./_generated/dataModel";
 import { getCurrentUser } from "./users";
 import { isOperatorEmail } from "./operatorEmails";
 import { KORA_CURRENCIES } from "./tradeAssets";
+import { verifyKoraWebhookSignature } from "../lib/koraWebhook";
 
 const KORA_BASE = "https://api.korapay.com/merchant/api/v1";
 
@@ -310,25 +311,7 @@ export const verifyWebhookSignature = internalQuery({
   args: { raw: v.string(), signature: v.string() },
   handler: async (_ctx, { raw, signature }) => {
     const secret = getKoraSecret();
-    if (!secret || !signature) return false;
-    const enc = new TextEncoder();
-    const key = await crypto.subtle.importKey(
-      "raw",
-      enc.encode(secret),
-      { name: "HMAC", hash: "SHA-256" },
-      false,
-      ["sign"],
-    );
-    const mac = await crypto.subtle.sign("HMAC", key, enc.encode(raw));
-    const expected = Array.from(new Uint8Array(mac))
-      .map((b) => b.toString(16).padStart(2, "0"))
-      .join("");
-    if (expected.length !== signature.length) return false;
-    let diff = 0;
-    for (let i = 0; i < expected.length; i += 1) {
-      diff |= expected.charCodeAt(i) ^ signature.charCodeAt(i);
-    }
-    return diff === 0;
+    return verifyKoraWebhookSignature(secret, raw, signature);
   },
 });
 
