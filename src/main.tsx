@@ -98,6 +98,7 @@ const ROUTE_MODULES: Array<() => Promise<unknown>> = [
   () => import("./pages/trade/TradeEarn.tsx"),
   () => import("./pages/trade/TradeWallet.tsx"),
   () => import("./pages/NotFound.tsx"),
+  () => import("./pages/FlashBoltArbitrage.tsx"),
 ];
 
 /** Fetch one route module, retrying through cold-start proxy timeouts. */
@@ -165,6 +166,7 @@ const TradePage = retryableLazy(() => import("./pages/trade/TradePage.tsx"));
 const TradeEarn = retryableLazy(() => import("./pages/trade/TradeEarn.tsx"));
 const TradeWallet = retryableLazy(() => import("./pages/trade/TradeWallet.tsx"));
 const NotFound = retryableLazy(() => import("./pages/NotFound.tsx"));
+const FlashBoltArbitrage = retryableLazy(() => import("./pages/FlashBoltArbitrage.tsx"));
 
 // Simple loading fallback for route transitions
 function RouteLoading() {
@@ -424,6 +426,15 @@ createRoot(document.getElementById("root")!).render(
                   element={
                     <GateGuard>
                       <Landing />
+                    </GateGuard>
+                  }
+                />
+                {/* FlashBolt Arbitrage — EVM contract status, operator/guest only */}
+                <Route
+                  path="/flashbolt-arbitrage"
+                  element={
+                    <GateGuard>
+                      <FlashBoltArbitrage />
                     </GateGuard>
                   }
                 />
